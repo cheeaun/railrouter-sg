@@ -3,6 +3,7 @@ import {
   buildInstances,
   forEachActiveTrip,
   tripPosition,
+  trackBearing,
   createTrainOverlay,
   localX,
   localY,
@@ -235,8 +236,10 @@ export function createLiveTrains(map) {
     lastSeconds: 0,
     // Train the camera is following: { path, trip, offset, zoom, pitch,
     // zooming, tilting, zoomTarget, pitchTarget, turnRate, settling, lastNow,
-    // handlers }. `offset` is the distance the camera still has to glide to
-    // reach the train; it decays to zero.
+    // handlers, bearingPath, bearingDistance, bearing }. `offset` is the
+    // distance the camera still has to glide to reach the train; it decays to
+    // zero. The bearing cache is only refreshed when the car moves along its
+    // path, so a dwell at a platform costs no smoothing work per frame.
     follow: null,
     // The station sheet owns the camera while it is open, so a tap there must
     // not start a follow. index.js turns this off on mount and back on close.
@@ -1164,14 +1167,25 @@ export function createLiveTrains(map) {
       }
     }
 
-    // Heading: ease the angular speed itself, not just the angle. At high
-    // playback the heading can reverse between frames; easing only the angle
-    // flips the rotation direction at the cap instantly, which reads as a
-    // lurch. The speed is capped so a sharp corner or terminus turnaround
-    // rotates calmly, and the step never passes the target.
+    // Heading: aim the view at the track's average direction over a wide
+    // stretch either side of the car (trackBearing), then ease the angular
+    // speed itself, not just the angle. At high playback the heading can
+    // reverse between frames; easing only the angle flips the rotation
+    // direction at the cap instantly, which reads as a lurch. The speed is
+    // capped so a sharp corner or terminus turnaround rotates calmly, and the
+    // step never passes the target.
     const startBearing = map.getBearing();
+    // Smoothing the aim reads thirteen samples of the atlas. A dwelling train
+    // sits on the same distance for many frames, so hold the result until the
+    // car actually moves along its path (or hands over to another one).
+    if (follow.bearingPath !== path || follow.bearingDistance !== at.distance) {
+      follow.bearingPath = path;
+      follow.bearingDistance = at.distance;
+      follow.bearing = trackBearing(state.prepared, path, at.distance);
+    }
+    const targetBearing = follow.bearing;
     let bearing = startBearing;
-    let turn = shortestTurn(at.bearing - bearing);
+    let turn = shortestTurn(targetBearing - bearing);
     let wanted = turn / FOLLOW_TURN_SECONDS;
     if (wanted > FOLLOW_TURN_RATE) wanted = FOLLOW_TURN_RATE;
     else if (wanted < -FOLLOW_TURN_RATE) wanted = -FOLLOW_TURN_RATE;
@@ -1189,11 +1203,11 @@ export function createLiveTrains(map) {
     if (Math.abs(step) >= Math.abs(turn)) {
       // The target is already inside one step (coasting the other way, or down
       // to the snap threshold); landing keeps it from overshooting.
-      bearing = wrapBearing(at.bearing);
+      bearing = wrapBearing(targetBearing);
     } else {
       bearing = wrapBearing(bearing + step);
     }
-    turn = shortestTurn(at.bearing - bearing);
+    turn = shortestTurn(targetBearing - bearing);
 
     follow.settling =
       follow.zooming ||
@@ -1247,6 +1261,9 @@ export function createLiveTrains(map) {
       turnRate: 0,
       settling: true,
       lastNow: performance.now(),
+      bearingPath: null,
+      bearingDistance: NaN,
+      bearing: 0,
       // Changing to another train keeps the input modes already captured.
       handlers: previous ? previous.handlers : captureZoomHandlers(),
     };

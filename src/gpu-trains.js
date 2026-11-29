@@ -489,10 +489,66 @@ function legProgress(t, span, ramp, share) {
   return (t - a * 0.5) / cruise;
 }
 
+// Position and baked heading at `distance` metres along a path's resampled
+// track. The car and the follow camera both read the track through here so
+// they never disagree about where a distance point is.
+function trackPoint(prepared, path, distance) {
+  const pools = prepared.pools;
+  const poolOffset = path.poolId * 4;
+  const offset = pools[poolOffset];
+  const count = Math.max(pools[poolOffset + 1], 2);
+  const lastDistance = pools[poolOffset + 2];
+  const clamped = Math.min(Math.max(distance, 0), lastDistance);
+  const f = Math.min(clamped / SPACING, count - 1);
+  const i0 = Math.min(Math.floor(f), count - 2);
+  const spanStart = i0 * SPACING;
+  const span = i0 === count - 2 ? Math.max(lastDistance - spanStart, 0.001) : SPACING;
+  const k = Math.min(Math.max((clamped - spanStart) / span, 0), 1);
+  const a = (offset + i0) * 4;
+  const b = a + 4;
+  const atlas = prepared.atlas;
+  return {
+    x: atlas[a] + (atlas[b] - atlas[a]) * k,
+    y: atlas[a + 1] + (atlas[b + 1] - atlas[a + 1]) * k,
+    cx: atlas[a + 2] + (atlas[b + 2] - atlas[a + 2]) * k,
+    cy: atlas[a + 3] + (atlas[b + 3] - atlas[a + 3]) * k,
+    distance: clamped,
+  };
+}
+
+// Metres either side of the car that the follow camera's heading averages
+// over. The car's own heading is a +-30 m chord: enough to round a corner, but
+// short enough that an alignment stepping left and right passes straight
+// through to the camera, whose horizon then zig-zags with the track. Averaging
+// the baked tangents over a wide window keeps the view on the line's overall
+// direction and starts a bend before the car reaches it, the way a driver
+// looks through a corner.
+const AIM_METRES = 60;
+
+// Heading for the follow camera at `distance` along a path, in map degrees
+// (0 = north). It averages unit tangents rather than sampling the two ends of
+// the window, so a tight bend or a loop still aims along the track instead of
+// across its chord.
+export function trackBearing(prepared, path, distance) {
+  let sx = 0;
+  let sy = 0;
+  for (let offset = -AIM_METRES; offset <= AIM_METRES; offset += SPACING) {
+    const point = trackPoint(prepared, path, distance + offset);
+    sx += point.cx;
+    sy += point.cy;
+  }
+  // A near-U-turn inside the window can cancel the tangents out; fall back to
+  // the car's own heading rather than reading atan2(0, 0).
+  if (Math.hypot(sx, sy) > 1e-4) return ((Math.atan2(sx, -sy) * 180) / Math.PI + 360) % 360;
+  const point = trackPoint(prepared, path, distance);
+  return ((Math.atan2(point.cx + 1e-5, -point.cy) * 180) / Math.PI + 360) % 360;
+}
+
 // Where a trip's car is at `seconds`, read from the same stop profile, easing
 // and atlas the vertex shader uses. Following the camera on this keeps the car
 // centred instead of leading or lagging it through the platform ramps.
-// Returns { lng, lat, bearing } with bearing in map degrees (0 = north).
+// Returns { lng, lat, bearing, distance } with bearing in map degrees (0 =
+// north) and distance in metres along the path.
 export function tripPosition(prepared, path, trip, seconds, ease = null) {
   const e = ease || {
     ramp: RAMP,
@@ -539,30 +595,16 @@ export function tripPosition(prepared, path, trip, seconds, ease = null) {
     distance = stopDistance;
   }
 
-  const pools = prepared.pools;
-  const poolOffset = path.poolId * 4;
-  const offset = pools[poolOffset];
-  const count = Math.max(pools[poolOffset + 1], 2);
-  const lastDistance = pools[poolOffset + 2];
-  const clamped = Math.min(Math.max(distance, 0), lastDistance);
-  const f = Math.min(clamped / SPACING, count - 1);
-  const i0 = Math.min(Math.floor(f), count - 2);
-  const spanStart = i0 * SPACING;
-  const span = i0 === count - 2 ? Math.max(lastDistance - spanStart, 0.001) : SPACING;
-  const k = Math.min(Math.max((clamped - spanStart) / span, 0), 1);
-  const a = (offset + i0) * 4;
-  const b = a + 4;
-  const atlas = prepared.atlas;
-  const x = atlas[a] + (atlas[b] - atlas[a]) * k;
-  const y = atlas[a + 1] + (atlas[b + 1] - atlas[a + 1]) * k;
+  const point = trackPoint(prepared, path, distance);
   // Mirrors the shader's mix + 1e-5 guard against a zero-length chord.
-  const dx = atlas[a + 2] + (atlas[b + 2] - atlas[a + 2]) * k + 1e-5;
-  const dy = atlas[a + 3] + (atlas[b + 3] - atlas[a + 3]) * k;
+  const dx = point.cx + 1e-5;
+  const dy = point.cy;
   return {
-    lng: (x + ORIGIN_X) * 360 - 180,
-    lat: latFromMercatorY(y + ORIGIN_Y),
+    lng: (point.x + ORIGIN_X) * 360 - 180,
+    lat: latFromMercatorY(point.y + ORIGIN_Y),
     // Local mercator is east/south, so north is -y.
     bearing: ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360,
+    distance: point.distance,
   };
 }
 
