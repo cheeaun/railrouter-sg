@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { createLiveTrains } from './live-trains';
 import { stationArrivals } from './station-arrivals';
+import { fogAmount } from './fog.mjs';
 import style from './basemap-style.json';
 import tamilFont from './fonts/NotoSansTamil-Regular.woff2' with {type: 'url'};
 // Let Parcel bundle MapLibre's worker (with a hashed filename for caching).
@@ -156,6 +157,23 @@ const map = (window.$map = new maplibregl.Map({
 }));
 const mapCanvas = map.getCanvas();
 
+// Fog over the horizon once the camera tilts. A gradient div is cheaper than a
+// full-screen shader, and the train overlay reads the same fogAmount() so it
+// can skip cars the fog has already covered.
+const $fog = document.createElement('div');
+$fog.id = 'fog';
+map.getContainer().appendChild($fog);
+let fogLevel = -1;
+const updateFog = () => {
+  const level = fogAmount(map.getPitch(), map.getZoom());
+  if (Math.abs(level - fogLevel) < 0.002) return;
+  fogLevel = level;
+  $fog.style.opacity = level.toFixed(3);
+};
+map.on('pitch', updateFog);
+map.on('zoom', updateFog);
+updateFog();
+
 map.addControl(
   new maplibregl.GeolocateControl({
     positionOptions: {
@@ -227,6 +245,9 @@ const origTitle = document.title;
 let currentStation;
 const stationView = {
   mount: (feature) => {
+    // The station view owns the camera while it is open: stop a train follow
+    // and refuse a new one until the sheet is closed.
+    liveTrains.setFollowEnabled(false);
     // set title
     const { properties, geometry } = feature;
     const {
@@ -286,6 +307,7 @@ const stationView = {
     externalLinks.mount(station_codes);
   },
   unmount: () => {
+    liveTrains.setFollowEnabled(true);
     document.title = origTitle;
     currentStation = null;
     $station.classList.remove('open');
@@ -1038,6 +1060,8 @@ const stationHash = (properties) => {
   // map.on('sourcedata', handleSource);
 
   map.on('click', 'stations-label', (e) => {
+    // A train drawn on top of a station wins the tap.
+    if (liveTrains.followAt(e)) return;
     location.hash = stationHash(e.features[0].properties);
     // stationView.mount(e.features[0]);
   });
@@ -1048,6 +1072,7 @@ const stationHash = (properties) => {
     'other-stations-label-non-en',
   ]) {
     map.on('click', layerId, (e) => {
+      if (liveTrains.followAt(e)) return;
       location.hash = stationHash(e.features[0].properties);
     });
     map.on('mouseenter', layerId, () => {
@@ -1240,6 +1265,7 @@ const stationHash = (properties) => {
       mapCanvas.style.cursor = '';
     });
     map.on('click', 'walks-label', (e) => {
+      if (liveTrains.followAt(e)) return;
       const f = e.features[0];
       const { duration_min, station_codes_1, station_codes_2, exit_name_1, exit_name_2 } =
         f.properties;
@@ -1358,7 +1384,7 @@ class SearchControl {
   onAdd(map) {
     this._map = map;
     const container = document.createElement('div');
-    container.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    container.className = 'maplibregl-ctrl maplibregl-ctrl-group maplibregl-ctrl-search';
     container.innerHTML = `
       <button class="maplibregl-ctrl-emoji" type="button">
         <span>🔍</span>
@@ -1499,6 +1525,7 @@ const restoreTrainsHash = () => {
 window.addEventListener('hashchange', restoreTrainsHash);
 document.onkeydown = (e) => {
   if (/(input|textarea|select)/i.test(e.target.tagName)) return;
+  if (document.body.classList.contains('following')) return;
   if (e.code.toLowerCase() === 'slash' || e.key === '/' || e.keyCode === 191 || e.which === 191) {
     e.preventDefault();
     focusSearchField();

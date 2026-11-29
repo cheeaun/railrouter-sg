@@ -17,6 +17,7 @@
 // over a short arc-length window so corners rotate gradually.
 
 import { decodeCoords, decodeDeltas, decodeInts, decodeProfile } from './gtfs-codec.mjs';
+import { fogAmount } from './fog.mjs';
 
 const EARTH_RADIUS = 6371000;
 const RAD = Math.PI / 180;
@@ -57,8 +58,8 @@ const ORIGIN_SIN = Math.sin(ORIGIN_LAT * RAD);
 const ORIGIN_X = (ORIGIN_LNG + 180) / 360;
 const ORIGIN_Y = 0.5 - Math.log((1 + ORIGIN_SIN) / (1 - ORIGIN_SIN)) / (4 * Math.PI);
 
-const localX = (lng) => (lng + 180) / 360 - ORIGIN_X;
-function localY(lat) {
+export const localX = (lng) => (lng + 180) / 360 - ORIGIN_X;
+export function localY(lat) {
   const sin = Math.sin(lat * RAD);
   return 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) - ORIGIN_Y;
 }
@@ -364,6 +365,9 @@ function linkTerminals(paths) {
       const arrival = queue.pop();
       if (!arrival) continue;
       arrival.next = departure.start;
+      // The same vehicle's next trip, so a follower can carry on through a
+      // terminus instead of stopping at the platform.
+      arrival.nextTrip = departure;
       departure.prev = true;
       handovers++;
     }
@@ -373,6 +377,7 @@ function linkTerminals(paths) {
   // list's look-back has to cover the whole span.
   for (const path of paths) {
     for (const trip of path.trips) {
+      trip.path = path;
       if (trip.next && trip.next - trip.start > path.maxDuration) {
         path.maxDuration = trip.next - trip.start;
       }
@@ -393,6 +398,38 @@ function lastStartedIndex(starts, seconds) {
   return low;
 }
 
+// Visits every trip the overlay would draw at `seconds`, in draw order. The
+// fade and handover rules live here so hit-testing and the camera follower see
+// exactly the cars that are on screen.
+export function forEachActiveTrip(
+  prepared,
+  seconds,
+  services,
+  fadeSeconds,
+  prefetchSeconds,
+  visit,
+) {
+  const horizon = seconds + prefetchSeconds;
+  for (const path of prepared.paths) {
+    const last = lastStartedIndex(path.starts, horizon);
+    if (last < 0) continue;
+    const first = lastStartedIndex(path.starts, seconds - path.maxDuration - fadeSeconds);
+    for (let i = first + 1; i <= last; i++) {
+      const trip = path.trips[i];
+      if (!services.has(trip.service)) continue;
+      const elapsed = seconds - trip.start;
+      // A train that hands over to another trip stands at the platform until
+      // that trip departs; the next one takes over at the same point with no
+      // fade on either side. Everything else fades out after its own duration.
+      // Both spans are inclusive, so the handover second draws both at the
+      // same spot.
+      const until = trip.next ? trip.next - trip.start : trip.duration + fadeSeconds;
+      if (elapsed > until) continue;
+      if (visit(path, trip, elapsed) === false) return;
+    }
+  }
+}
+
 // Fill `out` with the trips that should be on the GPU right now. Called about
 // once per simulated second, never per frame. When `counts` is given it is
 // filled with running trips per line (finished trips that are still fading are
@@ -408,27 +445,17 @@ export function buildInstances(
 ) {
   let count = 0;
   const capacity = out.length / INSTANCE_STRIDE;
-  const horizon = seconds + prefetchSeconds;
   if (counts) {
     for (const key of prepared.lineKeys) counts[key] = 0;
   }
-  for (const path of prepared.paths) {
-    const last = lastStartedIndex(path.starts, horizon);
-    if (last < 0) continue;
-    const first = lastStartedIndex(path.starts, seconds - path.maxDuration - fadeSeconds);
-    for (let i = first + 1; i <= last; i++) {
-      const trip = path.trips[i];
-      if (!services.has(trip.service)) continue;
-      const elapsed = seconds - trip.start;
-      // A train that hands over to another trip stands at the platform until
-      // that trip departs; the next one takes over at the same point with no
-      // fade on either side. Everything else fades out after its own duration.
-      // Both spans are inclusive, so the handover second draws both at the
-      // same spot (the counts count both trips for that second, as the
-      // timetable does) and neither is ever missing.
-      const until = trip.next ? trip.next - trip.start : trip.duration + fadeSeconds;
-      if (elapsed > until) continue;
-      if (count >= capacity) return count;
+  forEachActiveTrip(
+    prepared,
+    seconds,
+    services,
+    fadeSeconds,
+    prefetchSeconds,
+    (path, trip, elapsed) => {
+      if (count >= capacity) return false;
       const o = count * INSTANCE_STRIDE;
       out[o] = path.poolId;
       out[o + 1] = trip.start;
@@ -445,9 +472,98 @@ export function buildInstances(
       if (counts && elapsed >= 0 && elapsed <= trip.duration) {
         counts[path.key] = (counts[path.key] || 0) + 1;
       }
-    }
-  }
+    },
+  );
   return count;
+}
+
+// The shader's trapezoidal velocity profile within one stop-to-stop leg, in JS.
+function legProgress(t, span, ramp, share) {
+  const a = Math.max(Math.min(ramp, span * share), 0.001);
+  const cruise = Math.max(span - a, 0.001);
+  if (t <= a) return (t * t) / (2 * a * cruise);
+  if (t >= span - a) {
+    const remaining = span - t;
+    return 1 - (remaining * remaining) / (2 * a * cruise);
+  }
+  return (t - a * 0.5) / cruise;
+}
+
+// Where a trip's car is at `seconds`, read from the same stop profile, easing
+// and atlas the vertex shader uses. Following the camera on this keeps the car
+// centred instead of leading or lagging it through the platform ramps.
+// Returns { lng, lat, bearing } with bearing in map degrees (0 = north).
+export function tripPosition(prepared, path, trip, seconds, ease = null) {
+  const e = ease || {
+    ramp: RAMP,
+    share: RAMP_SHARE,
+    fromRamp: RAMP,
+    fromShare: RAMP_SHARE,
+    switchAt: 0,
+  };
+  const maxStops = prepared.maxStops;
+  const profiles = prepared.profiles;
+  const row = trip.profileRow;
+  const stops = path.stopCount;
+  const t = Math.min(Math.max(seconds - trip.start, 0), trip.duration);
+  const at = (stop) => (row * maxStops + stop) * 4;
+
+  let prev = at(0);
+  let prevDeparture = profiles[prev + 1];
+  let prevDistance = profiles[prev + 2];
+  let distance = prevDistance;
+
+  for (let i = 1; i < maxStops; i++) {
+    if (i >= stops) break;
+    const stop = at(i);
+    const arrival = profiles[stop];
+    const departure = profiles[stop + 1];
+    const stopDistance = profiles[stop + 2];
+    if (t < arrival) {
+      const span = Math.max(arrival - prevDeparture, 0.001);
+      const leg = Math.min(Math.max(t - prevDeparture, 0), span);
+      // The ramp in force when this leg started, not the current one.
+      const switched = trip.start + prevDeparture < e.switchAt;
+      const legRamp = switched ? e.fromRamp : e.ramp;
+      const legShare = switched ? e.fromShare : e.share;
+      const k = Math.min(Math.max(legProgress(leg, span, legRamp, legShare), 0), 1);
+      distance = prevDistance + (stopDistance - prevDistance) * k;
+      break;
+    }
+    if (t <= departure) {
+      distance = stopDistance;
+      break;
+    }
+    prevDeparture = departure;
+    prevDistance = stopDistance;
+    distance = stopDistance;
+  }
+
+  const pools = prepared.pools;
+  const poolOffset = path.poolId * 4;
+  const offset = pools[poolOffset];
+  const count = Math.max(pools[poolOffset + 1], 2);
+  const lastDistance = pools[poolOffset + 2];
+  const clamped = Math.min(Math.max(distance, 0), lastDistance);
+  const f = Math.min(clamped / SPACING, count - 1);
+  const i0 = Math.min(Math.floor(f), count - 2);
+  const spanStart = i0 * SPACING;
+  const span = i0 === count - 2 ? Math.max(lastDistance - spanStart, 0.001) : SPACING;
+  const k = Math.min(Math.max((clamped - spanStart) / span, 0), 1);
+  const a = (offset + i0) * 4;
+  const b = a + 4;
+  const atlas = prepared.atlas;
+  const x = atlas[a] + (atlas[b] - atlas[a]) * k;
+  const y = atlas[a + 1] + (atlas[b + 1] - atlas[a + 1]) * k;
+  // Mirrors the shader's mix + 1e-5 guard against a zero-length chord.
+  const dx = atlas[a + 2] + (atlas[b + 2] - atlas[a + 2]) * k + 1e-5;
+  const dy = atlas[a + 3] + (atlas[b + 3] - atlas[a + 3]) * k;
+  return {
+    lng: (x + ORIGIN_X) * 360 - 180,
+    lat: latFromMercatorY(y + ORIGIN_Y),
+    // Local mercator is east/south, so north is -y.
+    bearing: ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360,
+  };
 }
 
 // The car model, in icon pixels: x runs along the car, y across it and z up
@@ -585,6 +701,7 @@ uniform float uAtlasWidth;
 uniform float uSolid;
 uniform float uReveal;
 uniform float uZoom;
+uniform float uFog;
 uniform sampler2D uAtlas;
 uniform sampler2D uPathMeta;
 uniform sampler2D uProfiles;
@@ -734,7 +851,19 @@ void main() {
   // an instance shares the same anchor position, so one test culls all four,
   // the way MapLibre culls symbols past the horizon. At low pitch or low zoom
   // the horizon is beyond the network and this never triggers.
-  if (offscreen(uProjection * vec3(pos - uCenter, 1.0))) {
+  vec3 anchor = uProjection * vec3(pos - uCenter, 1.0);
+  if (offscreen(anchor)) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vLocal = vec3(0.0);
+    vAlpha = 0.0;
+    return;
+  }
+
+  // The CSS fog is nearly opaque over the horizon once the map is steeply
+  // tilted. A car whose anchor sits in that band cannot be seen, so skip its
+  // car raster work (the stop-profile walk above is still shared).
+  vec2 anchorCss = anchor.xy / anchor.z;
+  if (anchorCss.y < uViewport.y * 0.05 * uFog * uFog) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vLocal = vec3(0.0);
     vAlpha = 0.0;
@@ -1013,6 +1142,7 @@ export function createTrainOverlay(map, prepared) {
   let zoomScaleNow = 0.34;
   let scalePerMetre = 0;
   let sinPitchNow = 0;
+  let fogNow = 0;
 
   const compile = (type, source) => {
     const shader = gl.createShader(type);
@@ -1077,6 +1207,7 @@ export function createTrainOverlay(map, prepared) {
       solid: gl.getUniformLocation(program, 'uSolid'),
       reveal: gl.getUniformLocation(program, 'uReveal'),
       zoom: gl.getUniformLocation(program, 'uZoom'),
+      fog: gl.getUniformLocation(program, 'uFog'),
       atlasWidth: gl.getUniformLocation(program, 'uAtlasWidth'),
       atlas: gl.getUniformLocation(program, 'uAtlas'),
       pathMeta: gl.getUniformLocation(program, 'uPathMeta'),
@@ -1215,6 +1346,7 @@ export function createTrainOverlay(map, prepared) {
     scalePerMetre = 1 / (metresPerPixel * CAR_WIDTH);
     zoomScaleNow = zoomScale;
     sinPitchNow = Math.sin((pitch * Math.PI) / 180);
+    fogNow = fogAmount(pitch, zoom);
 
     centerX = (center.lng + 180) / 360 - ORIGIN_X;
     centerY = localY(center.lat);
@@ -1268,6 +1400,7 @@ export function createTrainOverlay(map, prepared) {
     gl.uniform1f(uniforms.rampSwitchAt, rampSwitchAt);
     gl.uniform1f(uniforms.reveal, reveal);
     gl.uniform1f(uniforms.zoom, camZoom);
+    gl.uniform1f(uniforms.fog, fogNow);
 
     // The outline shell is drawn against the body's depth: only the rim that
     // the body did not cover survives.

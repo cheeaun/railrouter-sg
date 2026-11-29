@@ -142,6 +142,46 @@
     <div id="trains-time-pills"></div>
   </div>
 </div>
+<div id="follow-panel" hidden>
+  <div id="follow-main">
+    <div id="follow-control">
+      <button type="button" id="follow-play" title="Play" aria-label="Play">
+        <svg class="trains-icon-play" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5v14l11-7z" />
+        </svg>
+        <svg class="trains-icon-pause is-hidden" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 5h4v14H6zM14 5h4v14h-4z" />
+        </svg>
+      </button>
+      <div id="follow-speeds" role="group" aria-label="Playback speed">
+        <button type="button" data-speed="1" aria-pressed="false">1x</button>
+        <button type="button" data-speed="15" aria-pressed="false">15x</button>
+        <button type="button" data-speed="30" aria-pressed="false">30x</button>
+        <button type="button" data-speed="60" aria-pressed="false">60x</button>
+      </div>
+    </div>
+    <div id="follow-view">
+      <div id="follow-top">
+        <span id="follow-time" aria-label="Selected time">--:--:--</span>
+        <div id="follow-top-actions">
+          <button type="button" id="follow-live" disabled><span class="live-text">Live</span></button>
+          <button type="button" id="follow-close" title="Stop following" aria-label="Stop following">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <canvas
+        id="follow-minimap"
+        width="160"
+        height="100"
+        role="img"
+        aria-label="Overview of the followed train's line"
+      ></canvas>
+    </div>
+  </div>
+</div>
 </div>
 <div id="logo" tabindex="-1">
   <svg viewBox="0 0 20 20" width="44" height="44">

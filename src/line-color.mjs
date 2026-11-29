@@ -12,3 +12,13 @@ export function contrastInk(hex) {
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return luminance > 0.35 ? '#111' : '#fff';
 }
+
+// A lighter version of a line colour, for filled markers that sit on the line.
+export function lightenColor(hex, amount = 0.4) {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (channel) => Math.round(channel + (255 - channel) * amount);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}

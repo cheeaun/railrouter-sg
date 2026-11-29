@@ -1,14 +1,18 @@
 import {
   prepare,
   buildInstances,
+  forEachActiveTrip,
+  tripPosition,
   createTrainOverlay,
+  localX,
+  localY,
   FADE,
   RAMP,
   RAMP_SHARE,
   INSTANCE_STRIDE,
 } from './gpu-trains';
 import { loadTimetable } from './timetable.mjs';
-import { contrastInk } from './line-color.mjs';
+import { contrastInk, lightenColor } from './line-color.mjs';
 import {
   clock,
   runningServices,
@@ -17,24 +21,23 @@ import {
   SERVICE_DAY_CUTOFF,
 } from './service-day.mjs';
 
-// Redraw rate while playing or scrubbing. The overlay draw is cheap, so
-// playback uses the display rate.
-const TICK_MS = 1000 / 60;
 // Following the real clock, a train's per-tick pixel step depends on zoom: a
 // fixed ~12 m/s is well under a pixel per tick zoomed out but many pixels
 // zoomed in. The live view therefore picks its rate from zoom so the step
 // stays roughly constant and invisible, while avoiding compositing work the
-// eye cannot see at low zoom.
+// eye cannot see at low zoom. Playback and scrubbing update on every animation
+// frame instead (the overlay draw is cheap).
 const NOW_FAST_MS = 1000 / 60; // zoomed right in
 const NOW_MID_MS = 1000 / 30; // mid zoom
 const NOW_SLOW_MS = 1000 / 10; // zoomed out
 const NOW_MID_ZOOM = 15; // below this, 10fps is imperceptible
 const NOW_FAST_ZOOM = 18; // above this, 60fps keeps the step under a pixel
 
-// Playback speed in simulated seconds per real second. 1 = real time, 60 = one
-// simulated minute per real second, 30 = half that pace. The cycle climbs the
-// list and wraps back to real time.
+// Playback speed in simulated seconds per real second. 1 = real time, 15 =
+// a quarter-minute per second, 30 = half a minute, 60 = one simulated minute
+// per real second. The cycle climbs the list and wraps back to real time.
 const PLAY_SPEED_REALTIME = 1;
+const PLAY_SPEED_QUARTER = 15;
 const PLAY_SPEED_SLOW = 30;
 const PLAY_SPEED_MEDIUM = 60;
 const PLAY_SPEED_FAST = 120;
@@ -42,11 +45,19 @@ const PLAY_SPEED_FASTER = 240;
 const PLAY_SPEED_FASTEST = 480;
 const PLAY_SPEEDS = [
   PLAY_SPEED_REALTIME,
+  PLAY_SPEED_QUARTER,
   PLAY_SPEED_SLOW,
   PLAY_SPEED_MEDIUM,
   PLAY_SPEED_FAST,
   PLAY_SPEED_FASTER,
   PLAY_SPEED_FASTEST,
+];
+// Following is a close-up mode, so it only offers these calmer speeds.
+const FOLLOW_PLAY_SPEEDS = [
+  PLAY_SPEED_REALTIME,
+  PLAY_SPEED_QUARTER,
+  PLAY_SPEED_SLOW,
+  PLAY_SPEED_MEDIUM,
 ];
 // Share of a leg the acceleration ramp may use once playback is too fast for a
 // wall-clock ramp to read at all. 0.5 is a full triangular profile.
@@ -66,6 +77,55 @@ const REVEAL_MS = 700;
 // When the clock is frozen (paused/scrubbed) there is no time for a fade to
 // play in, so use a fade this short: trains are either present or not.
 const STATIC_FADE = 0.05;
+// Tapping within this many CSS pixels of a car follows it. The car is at most
+// about 40 px long on screen, so this reaches its edge without grabbing a
+// neighbour at the next platform.
+const PICK_RADIUS = 24;
+// Following glides the camera onto the train rather than cutting to it. The pan
+// is an offset from the train that decays with this wall-clock time constant,
+// so the intro feels the same at any tick rate and leaves no lag once it is
+// gone. Zoom and tilt ease on their own time constants.
+const FOLLOW_PAN_SECONDS = 0.45;
+const FOLLOW_ZOOM = 16.5;
+const FOLLOW_PITCH = 65;
+const FOLLOW_ZOOM_SECONDS = 0.45;
+const FOLLOW_PITCH_SECONDS = 0.55;
+// Zoom or tilt the user asks for while following (wheel, double-click,
+// shift+arrows) eases on this shorter time constant so it feels responsive
+// without stepping.
+const FOLLOW_USER_ZOOM_SECONDS = 0.12;
+const FOLLOW_USER_PITCH_SECONDS = 0.12;
+// Zoom levels per wheel pixel. A normal 100 px notch is half a level, close to
+// MapLibre's own feel.
+const FOLLOW_WHEEL_ZOOM_RATE = 1 / 200;
+// Tilt degrees per shift+arrow press, matching MapLibre's keyboard handler.
+const FOLLOW_PITCH_STEP = 10;
+// Heading smoothing continues for as long as the map follows. It is
+// deliberately slow: a small turn takes about 1.5 s to settle, and a big one
+// longer, so the view drifts after the train instead of snapping round. The
+// rate cap keeps a sharp corner or a terminus turnaround from whipping the
+// view, and the rate itself is eased on FOLLOW_TURN_ACCEL_SECONDS so a bend
+// that reverses between frames does not flip the rotation direction in a
+// single step.
+const FOLLOW_TURN_SECONDS = 0.7;
+const FOLLOW_TURN_ACCEL_SECONDS = 0.32;
+const FOLLOW_TURN_RATE = 45; // degrees per second
+// If the eased rate is still high when the remaining turn runs out, landing in
+// one step would stop the rotation dead. Instead the applied step is capped by
+// an exponential approach inside the last few degrees.
+const FOLLOW_TURN_LANDING_SECONDS = 0.22;
+// Heading errors below this (degrees) are invisible; snap rather than crawl.
+const FOLLOW_TURN_EPSILON = 0.2;
+// Camera changes below this (degrees/zoom levels) do not need a jump or a
+// basemap repaint. A train dwelling at a platform would otherwise force a
+// repaint every tick for a view that has not moved.
+const FOLLOW_CAMERA_EPSILON = 1e-9;
+// Pan offsets below this (degrees, about a centimetre) count as arrived.
+const FOLLOW_EPSILON = 1e-7;
+
+// Fraction of the remaining distance an exponential ease covers in `dt`
+// seconds. Time-based, so 10 fps and 60 fps ticks feel the same.
+const followEase = (dt, seconds) => 1 - Math.exp(-dt / seconds);
 
 // The five LRT loops share #748477. A low-chroma line colour like that gets a
 // single chart band, so the five indistinguishable grays don't stack five times.
@@ -88,6 +148,19 @@ function toTimeValue(seconds) {
   const minutes = Math.floor((total % 3600) / 60);
   const secs = total % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+// The follow panel shows a read-only clock with AM/PM, from service-day
+// seconds (post-midnight trips wrap to AM).
+function formatFollowTime(seconds) {
+  const total = Math.round(seconds) % (24 * 60 * 60);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(
+    2,
+    '0',
+  )} ${hours < 12 ? 'AM' : 'PM'}`;
 }
 
 // "HH:MM" or "HH:MM:SS" from an <input type="time"> -> service-day seconds.
@@ -160,6 +233,14 @@ export function createLiveTrains(map) {
       switchAt: 0,
     },
     lastSeconds: 0,
+    // Train the camera is following: { path, trip, offset, zoom, pitch,
+    // zooming, tilting, zoomTarget, pitchTarget, turnRate, settling, lastNow,
+    // handlers }. `offset` is the distance the camera still has to glide to
+    // reach the train; it decays to zero.
+    follow: null,
+    // The station sheet owns the camera while it is open, so a tap there must
+    // not start a follow. index.js turns this off on mount and back on close.
+    followEnabled: true,
   };
 
   const ui = {
@@ -175,6 +256,15 @@ export function createLiveTrains(map) {
     speed: document.getElementById('trains-time-speed'),
     total: document.getElementById('trains-time-total'),
     pills: document.getElementById('trains-time-pills'),
+  };
+  const followUi = {
+    panel: document.getElementById('follow-panel'),
+    time: document.getElementById('follow-time'),
+    reset: document.getElementById('follow-live'),
+    close: document.getElementById('follow-close'),
+    play: document.getElementById('follow-play'),
+    speedButtons: [...document.querySelectorAll('#follow-speeds button')],
+    minimap: document.getElementById('follow-minimap'),
   };
 
   const syncDayUi = () => {
@@ -457,22 +547,32 @@ export function createLiveTrains(map) {
     }
   };
 
+  const syncFollowSpeeds = () => {
+    for (const button of followUi.speedButtons) {
+      const active = Number(button.dataset.speed) === state.speed;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  };
   const syncSpeedButton = () => {
-    if (!ui.speed) return;
-    ui.speed.textContent = `${state.speed}x`;
-    const title = `Switch to ${nextPlaySpeed(state.speed)}x speed`;
-    ui.speed.title = title;
-    ui.speed.setAttribute('aria-label', title);
+    if (ui.speed) {
+      ui.speed.textContent = `${state.speed}x`;
+      const title = `Switch to ${nextPlaySpeed(state.speed)}x speed`;
+      ui.speed.title = title;
+      ui.speed.setAttribute('aria-label', title);
+    }
+    syncFollowSpeeds();
   };
   syncSpeedButton();
   // Both glyphs live in the button; toggling `hidden` swaps them without
   // replacing the element the pointer is pressed on (which would drop a click).
-  const playIcons = ui.play
-    ? {
-        play: ui.play.querySelector('.trains-icon-play'),
-        pause: ui.play.querySelector('.trains-icon-pause'),
-      }
-    : null;
+  const playButtons = [ui.play, followUi.play]
+    .filter(Boolean)
+    .map((button) => ({
+      button,
+      play: button.querySelector('.trains-icon-play'),
+      pause: button.querySelector('.trains-icon-pause'),
+    }));
 
   // Index of the last trip that has started at or before `seconds`. Trips are
   // stored sorted by start time, so only trips before this index (and within
@@ -508,9 +608,179 @@ export function createLiveTrains(map) {
     return false;
   };
 
+  // The follow mini map draws only the followed line and a marker, not the
+  // basemap or the rest of the fleet. The line is fitted to the canvas once per
+  // followed line and cached as a Path2D; each tick only redraws it and moves
+  // the marker.
+  let mini = null;
+  const buildFollowMiniMap = (lineKey, width, height, dpr) => {
+    const prepared = state.prepared;
+    const line = prepared.lines[lineKey];
+    if (!line) return null;
+    const seen = new Set();
+    const segments = [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const path of prepared.paths) {
+      if (path.key !== lineKey || seen.has(path.poolId)) continue;
+      seen.add(path.poolId);
+      const offset = prepared.pools[path.poolId * 4];
+      const count = prepared.pools[path.poolId * 4 + 1];
+      if (!count) continue;
+      const segment = [];
+      for (let i = 0; i < count; i++) {
+        const o = (offset + i) * 4;
+        const x = prepared.atlas[o];
+        const y = prepared.atlas[o + 1];
+        segment.push(x, y);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      segments.push(segment);
+    }
+    if (!segments.length || !Number.isFinite(minX)) return null;
+    // Leave enough room for the train marker's circle at the line's endpoints.
+    const pad = 10;
+    const scale = Math.min(
+      (width - pad * 2) / Math.max(maxX - minX, 1e-9),
+      (height - pad * 2) / Math.max(maxY - minY, 1e-9),
+    );
+    const left = (width - (maxX - minX) * scale) / 2;
+    const top = (height - (maxY - minY) * scale) / 2;
+    const path2d = new Path2D();
+    for (const segment of segments) {
+      for (let i = 0; i < segment.length; i += 2) {
+        const px = left + (segment[i] - minX) * scale;
+        const py = top + (segment[i + 1] - minY) * scale;
+        if (i === 0) path2d.moveTo(px, py);
+        else path2d.lineTo(px, py);
+      }
+    }
+    // The line never changes while this line is followed; rasterise it once so
+    // each tick only has to blit the image and move the marker.
+    const lineCanvas = document.createElement('canvas');
+    lineCanvas.width = Math.round(width * dpr);
+    lineCanvas.height = Math.round(height * dpr);
+    const lineCtx = lineCanvas.getContext('2d');
+    if (!lineCtx) return null;
+    lineCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lineCtx.lineCap = 'round';
+    lineCtx.lineJoin = 'round';
+    lineCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    lineCtx.lineWidth = 4;
+    lineCtx.stroke(path2d);
+    lineCtx.strokeStyle = line.color;
+    lineCtx.lineWidth = 2.5;
+    lineCtx.stroke(path2d);
+    // Stations are static too; bake them into the same cached image.
+    const seenStations = new Set();
+    for (const path of prepared.paths) {
+      if (path.key !== lineKey) continue;
+      const poolOffset = prepared.pools[path.poolId * 4];
+      const poolCount = prepared.pools[path.poolId * 4 + 1];
+      const poolLength = prepared.pools[path.poolId * 4 + 2];
+      const trip = path.trips[0];
+      if (!trip || !poolLength) continue;
+      for (let i = 0; i < path.stopCount; i++) {
+        const distance =
+          prepared.profiles[(trip.profileRow * prepared.maxStops + i) * 4 + 2];
+        const index = Math.max(
+          0,
+          Math.min(poolCount - 1, Math.round((distance / poolLength) * (poolCount - 1))),
+        );
+        const o = (poolOffset + index) * 4;
+        const x = prepared.atlas[o];
+        const y = prepared.atlas[o + 1];
+        const key = `${x.toFixed(6)},${y.toFixed(6)}`;
+        if (seenStations.has(key)) continue;
+        seenStations.add(key);
+        const sx = left + (x - minX) * scale;
+        const sy = top + (y - minY) * scale;
+        lineCtx.beginPath();
+        lineCtx.arc(sx, sy, 1.5, 0, Math.PI * 2);
+        lineCtx.fillStyle = '#fff';
+        lineCtx.fill();
+        lineCtx.lineWidth = 1;
+        lineCtx.strokeStyle = line.color;
+        lineCtx.stroke();
+      }
+    }
+    return {
+      key: lineKey,
+      width,
+      height,
+      lineCanvas,
+      scale,
+      left,
+      top,
+      minX,
+      minY,
+      color: line.color,
+      light: lightenColor(line.color),
+    };
+  };
+
+  const drawFollowMiniMap = (seconds) => {
+    const follow = state.follow;
+    const canvas = followUi.minimap;
+    if (!follow || !canvas) return;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const backingWidth = Math.round(width * dpr);
+    const backingHeight = Math.round(height * dpr);
+    if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
+      canvas.width = backingWidth;
+      canvas.height = backingHeight;
+      mini = null;
+    }
+    if (!mini || mini.key !== follow.path.key || mini.width !== width || mini.height !== height) {
+      mini = buildFollowMiniMap(follow.path.key, width, height, dpr);
+    }
+    if (!mini) return;
+    const at = tripPosition(state.prepared, follow.path, follow.trip, seconds, state.ease);
+    const x = mini.left + (localX(at.lng) - mini.minX) * mini.scale;
+    const y = mini.top + (localY(at.lat) - mini.minY) * mini.scale;
+    // The line is already cached; a dwelling train leaves the marker still, so
+    // skip the whole redraw until it actually moves on screen.
+    const marker = `${x.toFixed(1)},${y.toFixed(1)}`;
+    if (mini.lastMarker === marker) return;
+    mini.lastMarker = marker;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(mini.lineCanvas, 0, 0, width, height);
+    ctx.beginPath();
+    ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = mini.light;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#000';
+    ctx.stroke();
+  };
+
+  const applyFollowMode = () => {
+    const following = Boolean(state.follow);
+    document.body.classList.toggle('following', following);
+    if (ui.panel) ui.panel.hidden = !state.visible || following;
+    if (followUi.panel) followUi.panel.hidden = !state.visible || !following;
+  };
+
   const syncTimeUi = (time, seconds) => {
     if (!ui.panel) return;
-    ui.panel.hidden = !state.visible;
+    const following = Boolean(state.follow);
+    const oldHidden = !state.visible || following;
+    if (ui.panel.hidden !== oldHidden) ui.panel.hidden = oldHidden;
+    if (followUi.panel) {
+      const followHidden = !state.visible || !following;
+      if (followUi.panel.hidden !== followHidden) followUi.panel.hidden = followHidden;
+    }
     if (!state.visible) return;
     // The slider only moves in whole minutes, while the time field shows
     // seconds, so each is updated on its own boundary. Writing every frame is
@@ -528,6 +798,7 @@ export function createLiveTrains(map) {
       if (ui.field && ui.field.value !== value && ui.field !== document.activeElement) {
         ui.field.value = value;
       }
+      if (following && followUi.time) followUi.time.textContent = formatFollowTime(seconds);
     }
     const minute = Math.floor(time.seconds / 60);
     if (minute !== state.nowMinute) {
@@ -536,33 +807,40 @@ export function createLiveTrains(map) {
     }
     const playing = state.mode === 'playing';
     const atNow = state.mode === 'now' && !state.dayOverride;
-    // The "Live" button stays in the layout so the row never shifts. It is
-    // disabled when already live, or when nothing runs at the real current
-    // time (there is no live service to switch to). A day override always
-    // leaves it enabled so the user can get back to the live timetable.
-    ui.reset.disabled = atNow || (!state.dayOverride && !state.nowHasTrains);
-    ui.reset.title = atNow
-      ? 'Showing live trains'
-      : state.dayOverride
-        ? 'Back to the live timetable'
-        : state.nowHasTrains
-          ? 'Back to live trains'
-          : 'No trains are running right now';
-    // Visual state: live is a filled red button; every other state is the
-    // white button with a red outline. Off-hours additionally fades it.
-    ui.reset.classList.toggle('is-live', atNow);
-    ui.reset.classList.toggle('is-off', !atNow && !state.nowHasTrains && !state.dayOverride);
-    if (playIcons) {
+    const setLiveButton = (button) => {
+      if (!button) return;
+      // Disabled when already live, or when nothing runs at the real current
+      // time. A day override always leaves it enabled so the user can get back
+      // to the live timetable.
+      const disabled = atNow || (!state.dayOverride && !state.nowHasTrains);
+      const title = atNow
+        ? 'Showing live trains'
+        : state.dayOverride
+          ? 'Back to the live timetable'
+          : state.nowHasTrains
+            ? 'Back to live trains'
+            : 'No trains are running right now';
+      if (button.disabled !== disabled) button.disabled = disabled;
+      if (button.title !== title) button.title = title;
+      button.classList.toggle('is-live', atNow);
+      button.classList.toggle('is-off', !atNow && !state.nowHasTrains && !state.dayOverride);
+    };
+    setLiveButton(ui.reset);
+    setLiveButton(followUi.reset);
+    for (const { button, play, pause } of playButtons) {
       // `.hidden` is not reflected on SVG elements, so use a class.
-      playIcons.play.classList.toggle('is-hidden', playing);
-      playIcons.pause.classList.toggle('is-hidden', !playing);
+      play?.classList.toggle('is-hidden', playing);
+      pause?.classList.toggle('is-hidden', !playing);
+      // Idle is a white chip with a teal glyph; playing flips to a filled chip.
+      button.classList.toggle('is-playing', playing);
+      const playTitle = playing ? 'Pause' : 'Play through the day';
+      if (button.title !== playTitle) {
+        button.title = playTitle;
+        button.setAttribute('aria-label', playTitle);
+      }
     }
-    // Idle is a white chip with a teal glyph; playing flips to a filled chip.
-    if (ui.play) ui.play.classList.toggle('is-playing', playing);
-    const playTitle = playing ? 'Pause' : 'Play through the day';
-    if (ui.play.title !== playTitle) {
-      ui.play.title = playTitle;
-      ui.play.setAttribute('aria-label', playTitle);
+    if (following) {
+      drawFollowMiniMap(seconds);
     }
     // Crowd markers only clutter the map when trains are playing or scrubbed to
     // some other time; while following the real clock, keep them visible.
@@ -663,6 +941,466 @@ export function createLiveTrains(map) {
   // Reused; buildInstances zeroes it before counting per line.
   const counts = {};
 
+  // The map is following a train: `jumpCamera` marks the camera changes we
+  // made ourselves, and `userCamera` counts zoom gestures that run their own
+  // ease. Those must not be interrupted by our per-frame jumpTo, so the follow
+  // waits for them to finish. Pinching and tilting do not pause it: they pivot
+  // around the map centre (the train), and the follow keeps re-centring through
+  // them.
+  let selfCamera = false;
+  let userCamera = 0;
+
+  const shortestTurn = (degrees) => (((degrees % 360) + 540) % 360) - 180;
+  // MapLibre stores bearings in (-180, 180]. Passing the same form avoids a
+  // spurious rotate event on every frame whose heading has not changed.
+  const wrapBearing = (degrees) => ((((degrees + 180) % 360) + 360) % 360) - 180;
+
+  const jumpCamera = (options) => {
+    selfCamera = true;
+    try {
+      map.jumpTo(options);
+    } finally {
+      selfCamera = false;
+    }
+  };
+
+  // MapLibre anchors wheel zoom at the cursor and double-click zoom at the
+  // clicked point, and its zoom ease freezes the camera for its duration. While
+  // following, the train has to stay the thing being zoomed into, even while it
+  // moves, so the wheel and mouse double-click are taken over here and applied
+  // by followCamera. Pinch stays MapLibre's, centred on the map (the train).
+  const captureZoomHandlers = () => {
+    const handlers = {
+      scroll: map.scrollZoom.isEnabled(),
+      touch: map.touchZoomRotate.isEnabled(),
+    };
+    if (handlers.scroll) map.scrollZoom.disable();
+    if (handlers.touch) {
+      map.touchZoomRotate.disable();
+      map.touchZoomRotate.enable({ around: 'center' });
+    }
+    return handlers;
+  };
+
+  const restoreZoomHandlers = (handlers) => {
+    if (!handlers) return;
+    if (handlers.scroll) map.scrollZoom.enable();
+    if (handlers.touch) {
+      map.touchZoomRotate.disable();
+      map.touchZoomRotate.enable();
+    }
+  };
+
+  const setFollowZoomTarget = (target) => {
+    const follow = state.follow;
+    if (!follow) return;
+    follow.zooming = false;
+    follow.zoomTarget = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), target));
+    follow.settling = true;
+    startLoop();
+  };
+
+  const setFollowPitchTarget = (target) => {
+    const follow = state.follow;
+    if (!follow) return;
+    follow.tilting = false;
+    follow.pitchTarget = Math.min(map.getMaxPitch(), Math.max(map.getMinPitch(), target));
+    follow.settling = true;
+    startLoop();
+  };
+
+  // Wheel and double-click only act on the followed train; otherwise MapLibre
+  // keeps the interactions it was given.
+  map.getContainer().addEventListener(
+    'wheel',
+    (event) => {
+      if (!state.follow) return;
+      event.preventDefault();
+      let value =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 40 : event.deltaY;
+      if (event.shiftKey) value /= 4;
+      if (!value) return;
+      // Accumulate on the pending target so a trackpad burst does not restart
+      // the ease from the rendered zoom on every event.
+      const base = state.follow.zoomTarget ?? map.getZoom();
+      setFollowZoomTarget(base - value * FOLLOW_WHEEL_ZOOM_RATE);
+    },
+    { passive: false },
+  );
+  map.getContainer().addEventListener(
+    'dblclick',
+    (event) => {
+      if (!state.follow) return;
+      event.preventDefault();
+      // Keep MapLibre's cursor-anchored double-click zoom out of it.
+      event.stopPropagation();
+      const base = state.follow.zoomTarget ?? map.getZoom();
+      setFollowZoomTarget(base + (event.shiftKey ? -1 : 1));
+    },
+    true,
+  );
+
+  // Shift+arrows tilt, but MapLibre applies that with a camera ease, which the
+  // follow's per-frame jumpTo would cancel. Turn it into a tilt target instead,
+  // like the wheel's zoom target, so the tilt sticks to the centre.
+  map.getCanvas().addEventListener(
+    'keydown',
+    (event) => {
+      if (!state.follow) return;
+      if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const base = state.follow.pitchTarget ?? map.getPitch();
+      const step = event.key === 'ArrowUp' ? FOLLOW_PITCH_STEP : -FOLLOW_PITCH_STEP;
+      setFollowPitchTarget(base + step);
+    },
+    { capture: true },
+  );
+
+  // The compass button resets north and pitch through a camera ease, which the
+  // follow would cancel. While following, a click flattens the tilt instead and
+  // leaves the bearing with the train.
+  map.getContainer().addEventListener(
+    'click',
+    (event) => {
+      if (!state.follow) return;
+      if (!event.target.closest?.('.maplibregl-ctrl-compass')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFollowPitchTarget(0);
+    },
+    true,
+  );
+
+  const stopFollowing = () => {
+    const follow = state.follow;
+    if (!follow) return;
+    restoreZoomHandlers(follow.handlers);
+    state.follow = null;
+    applyFollowMode();
+  };
+
+  // Ease the camera onto the followed train and keep its heading up. The pan
+  // starts as an offset from the train and decays, so a tap glides in instead
+  // of cutting. During the intro the zoom, tilt and bearing ease on wall-clock
+  // time constants; afterwards the zoom and tilt are the user's and the bearing
+  // keeps easing with a capped rate so corners never whip the view.
+  const followCamera = (seconds, now = performance.now()) => {
+    const follow = state.follow;
+    if (!follow) return;
+    let { path, trip } = follow;
+    // At a terminus the shader holds a train until its paired departure leaves;
+    // walk that pairing so the camera keeps following the same vehicle as it
+    // turns back. Only a train with no continuing trip really ends.
+    while (seconds - trip.start > trip.duration) {
+      if (!trip.nextTrip) {
+        stopFollowing();
+        return;
+      }
+      trip = trip.nextTrip;
+      path = trip.path;
+    }
+    follow.path = path;
+    follow.trip = trip;
+    // A timetable day change can retire the followed trip's service.
+    if (!state.services.has(trip.service)) {
+      stopFollowing();
+      return;
+    }
+    // A user zoom owns the camera until it finishes; keep the elapsed time
+    // current so the follow does not jump when it resumes.
+    const dt = Math.min(Math.max((now - follow.lastNow) / 1000, 0.001), 0.1);
+    follow.lastNow = now;
+    if (userCamera > 0) return;
+
+    const at = tripPosition(state.prepared, path, trip, seconds, state.ease);
+    const startCenter = map.getCenter();
+
+    // Pan: decay the offset from wherever the map was. Once it reaches zero the
+    // centre is the train's position itself, so tracking has no lag.
+    const pan = followEase(dt, FOLLOW_PAN_SECONDS);
+    follow.offset.lng *= 1 - pan;
+    follow.offset.lat *= 1 - pan;
+    if (Math.abs(follow.offset.lng) < FOLLOW_EPSILON) follow.offset.lng = 0;
+    if (Math.abs(follow.offset.lat) < FOLLOW_EPSILON) follow.offset.lat = 0;
+
+    // Zoom: a user target (wheel/double-click) wins and eases quickly; the
+    // intro otherwise takes the camera to the follow level. Both work off the
+    // rendered zoom so the centre can track the moving train on every frame.
+    const startZoom = map.getZoom();
+    let zoom = startZoom;
+    if (follow.zoomTarget !== null) {
+      zoom += (follow.zoomTarget - zoom) * followEase(dt, FOLLOW_USER_ZOOM_SECONDS);
+      if (Math.abs(follow.zoomTarget - zoom) < 0.005) {
+        zoom = follow.zoomTarget;
+        follow.zoomTarget = null;
+      }
+    } else if (follow.zooming) {
+      zoom += (follow.zoom - zoom) * followEase(dt, FOLLOW_ZOOM_SECONDS);
+      if (Math.abs(follow.zoom - zoom) < 0.005) {
+        zoom = follow.zoom;
+        follow.zooming = false;
+      }
+    }
+
+    // Tilt: a user target (shift+arrows, compass click) wins and eases quickly;
+    // the intro otherwise takes the camera to the follow level. Native pitch
+    // gestures (touch, compass drag) update the map directly and are carried
+    // through by reading the rendered pitch below.
+    const startPitch = map.getPitch();
+    let pitch = startPitch;
+    if (follow.pitchTarget !== null) {
+      pitch += (follow.pitchTarget - pitch) * followEase(dt, FOLLOW_USER_PITCH_SECONDS);
+      if (Math.abs(follow.pitchTarget - pitch) < 0.05) {
+        pitch = follow.pitchTarget;
+        follow.pitchTarget = null;
+      }
+    } else if (follow.tilting) {
+      pitch += (follow.pitch - pitch) * followEase(dt, FOLLOW_PITCH_SECONDS);
+      if (Math.abs(follow.pitch - pitch) < 0.05) {
+        pitch = follow.pitch;
+        follow.tilting = false;
+      }
+    }
+
+    // Heading: ease the angular speed itself, not just the angle. At high
+    // playback the heading can reverse between frames; easing only the angle
+    // flips the rotation direction at the cap instantly, which reads as a
+    // lurch. The speed is capped so a sharp corner or terminus turnaround
+    // rotates calmly, and the step never passes the target.
+    const startBearing = map.getBearing();
+    let bearing = startBearing;
+    let turn = shortestTurn(at.bearing - bearing);
+    let wanted = turn / FOLLOW_TURN_SECONDS;
+    if (wanted > FOLLOW_TURN_RATE) wanted = FOLLOW_TURN_RATE;
+    else if (wanted < -FOLLOW_TURN_RATE) wanted = -FOLLOW_TURN_RATE;
+    follow.turnRate += (wanted - follow.turnRate) * followEase(dt, FOLLOW_TURN_ACCEL_SECONDS);
+    let step = follow.turnRate * dt;
+    // The eased rate is still high when only a few degrees are left, so the
+    // step would land on the target and stop dead. Inside that last stretch the
+    // step is capped by an exponential approach, so the rotation eases into the
+    // heading instead. The cap is only taken while the rate is moving the same
+    // way as the error; a reversed heading keeps the existing coast-and-brake.
+    if (follow.turnRate * turn > 0) {
+      const landing = turn * followEase(dt, FOLLOW_TURN_LANDING_SECONDS);
+      if (Math.abs(landing) < Math.abs(step)) step = landing;
+    }
+    if (Math.abs(step) >= Math.abs(turn)) {
+      // The target is already inside one step (coasting the other way, or down
+      // to the snap threshold); landing keeps it from overshooting.
+      bearing = wrapBearing(at.bearing);
+    } else {
+      bearing = wrapBearing(bearing + step);
+    }
+    turn = shortestTurn(at.bearing - bearing);
+
+    follow.settling =
+      follow.zooming ||
+      follow.zoomTarget !== null ||
+      follow.tilting ||
+      follow.pitchTarget !== null ||
+      follow.offset.lng !== 0 ||
+      follow.offset.lat !== 0 ||
+      Math.abs(turn) > FOLLOW_TURN_EPSILON;
+
+    const centerLng = at.lng + follow.offset.lng;
+    const centerLat = at.lat + follow.offset.lat;
+    // A dwelling train (or an already-settled ease) leaves the camera where it
+    // is; skipping the jump and the forced basemap repaint then saves a frame
+    // of map work per tick. The overlay still draws the rest of the fleet.
+    if (
+      Math.abs(centerLng - startCenter.lng) > FOLLOW_CAMERA_EPSILON ||
+      Math.abs(centerLat - startCenter.lat) > FOLLOW_CAMERA_EPSILON ||
+      Math.abs(zoom - startZoom) > FOLLOW_CAMERA_EPSILON ||
+      Math.abs(pitch - startPitch) > FOLLOW_CAMERA_EPSILON ||
+      Math.abs(shortestTurn(bearing - startBearing)) > FOLLOW_CAMERA_EPSILON
+    ) {
+      jumpCamera({ center: [centerLng, centerLat], zoom, pitch, bearing });
+      // Paint the basemap for this camera in the same display frame as the
+      // trains. MapLibre would otherwise paint it on its next animation frame,
+      // leaving the overlay one camera step ahead: at high playback speed that
+      // shows up as the cars sliding along their lines.
+      map.redraw();
+    }
+  };
+
+  const startFollowing = ({ path, trip }) => {
+    // The camera starts where it is and glides onto the train; the offset is
+    // measured now, before the loop moves anything.
+    const at = tripPosition(state.prepared, path, trip, state.lastSeconds, state.ease);
+    const center = map.getCenter();
+    const previous = state.follow;
+    // Following is a close-up: cap the playback speed so the view doesn't fly
+    // past stops. The previous speed is restored by the normal panel later.
+    if (!FOLLOW_PLAY_SPEEDS.includes(state.speed)) state.speed = PLAY_SPEED_MEDIUM;
+    state.follow = {
+      path,
+      trip,
+      offset: { lng: center.lng - at.lng, lat: center.lat - at.lat },
+      zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
+      pitch: Math.max(map.getPitch(), FOLLOW_PITCH),
+      zooming: true,
+      tilting: true,
+      zoomTarget: null,
+      pitchTarget: null,
+      turnRate: 0,
+      settling: true,
+      lastNow: performance.now(),
+      // Changing to another train keeps the input modes already captured.
+      handlers: previous ? previous.handlers : captureZoomHandlers(),
+    };
+    state.shownSecond = -1;
+    applyFollowMode();
+    syncSpeedButton();
+    // The loop's next tick starts the glide; jumping here would be the abrupt
+    // cut the pan offset exists to avoid.
+    startLoop();
+  };
+
+  // Nearest train to a screen point, or null. Uses the same active-trip walk as
+  // the instance builder, so only cars that are actually drawn can be picked.
+  const pickTrain = (point) => {
+    if (!state.visible || !state.prepared) return null;
+    const prepared = state.prepared;
+    const seconds = state.lastSeconds;
+    const fade = state.lastFade > 0 ? state.lastFade : FADE;
+    const zoom = map.getZoom();
+    let best = null;
+    let bestDistance = PICK_RADIUS;
+    forEachActiveTrip(prepared, seconds, state.services, fade, 0, (path, trip, elapsed) => {
+      // Skip the fading tail of a finished trip that is not handing over.
+      if ((elapsed < 0 || elapsed > trip.duration) && !trip.nextTrip) return;
+      if (zoom < (path.minZoom || 0)) return;
+      const at = tripPosition(prepared, path, trip, seconds, state.ease);
+      const p = map.project([at.lng, at.lat]);
+      const distance = Math.hypot(p.x - point.x, p.y - point.y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { path, trip };
+      }
+    });
+    return best;
+  };
+
+  // Returns true when the point hit a train, so the station handlers can let
+  // the train win instead of opening the station sheet underneath it. The same
+  // click event reaches both the station delegates and our bare listener, and
+  // following moves the camera, so remember handled events: a second pick at
+  // the same screen point would miss (and wrongly open the station).
+  const handledClicks = new WeakSet();
+  const followAt = (event) => {
+    if (handledClicks.has(event)) return true;
+    if (!state.followEnabled) return false;
+    // While following, map taps are inert: they must not switch to another
+    // train or open the station sheet under the one being followed.
+    if (state.follow) return true;
+    const hit = pickTrain(event.point);
+    if (!hit) return false;
+    handledClicks.add(event);
+    startFollowing(hit);
+    return true;
+  };
+
+  // MapLibre pans with the average of every touch, so a two-finger pinch also
+  // reports a pan. That drift must not end the follow: a pinch is a zoom
+  // gesture, and the follow keeps re-centring through it while preserving the
+  // zoom the fingers produce.
+  let pinching = false;
+  const cameraGestureStart = (event) => {
+    if (selfCamera) return;
+    if ((event.originalEvent?.touches?.length ?? 0) > 1) {
+      pinching = true;
+      // The pinch takes over the intro zoom even though the follow keeps
+      // running.
+      if (state.follow) {
+        state.follow.zooming = false;
+        state.follow.zoomTarget = null;
+      }
+      return;
+    }
+    userCamera++;
+    // The user has taken over zoom (keyboard, controls, tap-drag); stop the
+    // intro ease and drop any pending wheel/double-click target.
+    if (state.follow) {
+      state.follow.zooming = false;
+      state.follow.zoomTarget = null;
+    }
+  };
+  const cameraGestureEnd = () => {
+    if (selfCamera) return;
+    if (pinching) {
+      pinching = false;
+      return;
+    }
+    if (userCamera > 0) userCamera--;
+    // Re-centre once the gesture's own ease has ended. Defer it out of this
+    // event handler: a jumpTo made here would queue its own move events until
+    // after the handler returns, when `selfCamera` is no longer set.
+    if (!userCamera && state.follow) {
+      requestAnimationFrame(() => {
+        if (state.follow && !userCamera) redraw();
+      });
+    }
+  };
+  // Rotation is the train's while following, so only zoom owns the camera.
+  // A pitch gesture or control (touch pitch, compass drag/reset) does not pause
+  // the follow; it only takes the tilt over from the intro or a pending target.
+  const userPitch = () => {
+    if (selfCamera) return;
+    if (!state.follow) return;
+    state.follow.tilting = false;
+    state.follow.pitchTarget = null;
+  };
+  map.on('zoomstart', cameraGestureStart);
+  map.on('zoomend', cameraGestureEnd);
+  map.on('pitch', userPitch);
+  map.on('click', (event) => {
+    followAt(event);
+  });
+  // A two-finger pinch/pitch also pans by the average of its touches, so only a
+  // one-finger (or mouse/pen) pan hands the camera back. Leaving during a
+  // pinch would defeat the whole zoom lock.
+  map.on('dragstart', (event) => {
+    const touches = event.originalEvent?.touches;
+    if (touches && touches.length > 1) return;
+    stopFollowing();
+  });
+
+  // Pointer over a car that a click would follow. The class is toggled on the
+  // canvas so the station/walk labels' inline pointer is left alone. Picking is
+  // deferred to one animation frame per burst of mousemoves.
+  let hoverPoint = null;
+  let hoverFrame = 0;
+  const clearTrainHover = () => {
+    hoverPoint = null;
+    if (hoverFrame) {
+      cancelAnimationFrame(hoverFrame);
+      hoverFrame = 0;
+    }
+    map.getCanvas().classList.remove('train-hover');
+  };
+  map.on('mousemove', (event) => {
+    if (
+      !state.visible ||
+      !state.followEnabled ||
+      state.follow ||
+      event.originalEvent?.buttons
+    ) {
+      clearTrainHover();
+      return;
+    }
+    hoverPoint = event.point;
+    if (hoverFrame) return;
+    hoverFrame = requestAnimationFrame(() => {
+      hoverFrame = 0;
+      if (!hoverPoint) return;
+      map.getCanvas().classList.toggle('train-hover', Boolean(pickTrain(hoverPoint)));
+    });
+  });
+  map.on('mouseout', clearTrainHover);
+  map.on('dragstart', clearTrainHover);
+
   // Everything time-dependent is evaluated on the GPU. The CPU only refills
   // the active-trip list when it can change, and hands the overlay a time
   // uniform plus a fade duration each frame.
@@ -740,6 +1478,7 @@ export function createLiveTrains(map) {
       );
       overlay.setInstances(instanceData, instanceCount);
     }
+    if (state.follow) followCamera(seconds, now);
     overlay.draw();
   };
 
@@ -807,30 +1546,50 @@ export function createLiveTrains(map) {
   const tick = () => {
     if (!state.visible) return;
     const now = performance.now();
-    if (state.mode === 'manual' && state.rendered !== null) {
+    if (
+      state.mode === 'manual' &&
+      state.rendered !== null &&
+      !(state.follow && state.follow.settling)
+    ) {
       // Nothing changes until the user scrubs or presses play/now; those
       // handlers redraw and restart the loop themselves. The overlay still
-      // tracks pan/zoom on its own while the loop is stopped.
+      // tracks pan/zoom on its own while the loop is stopped. A follow that is
+      // still gliding onto the train keeps the loop alive until it settles.
       state.raf = 0;
       return;
     }
     // Live mode picks its rate from zoom (coarse steps are invisible zoomed
-    // out, obvious zoomed in); play/scrub always use the display rate.
-    let interval = TICK_MS;
+    // out, obvious zoomed in). Playback and scrubbing update every animation
+    // frame: gating them to a fixed interval can skip a frame whenever the rAF
+    // cadence and the interval drift, and the skipped frame is a doubled camera
+    // step that is very visible while following at speed.
+    let interval = 0;
     if (state.mode === 'now') {
       const zoom = map.getZoom();
       interval = zoom >= NOW_FAST_ZOOM ? NOW_FAST_MS : zoom >= NOW_MID_ZOOM ? NOW_MID_MS : NOW_SLOW_MS;
+      // The follow moves the camera on every tick, so keep it smoother than the
+      // zoom-based live rate, which is 10 fps while zoomed out.
+      if (state.follow && interval > NOW_MID_MS) interval = NOW_MID_MS;
     }
     // When the rate rises after a zoom change, the old deadline can be up to a
-    // slow tick away; pull it in so the faster rate starts immediately.
-    if (state.nextTick - now > interval) state.nextTick = now + interval;
+    // slow tick away; pull it in so the faster rate starts immediately. Coming
+    // from a tiered live rate, the every-frame modes need the same treatment.
+    if (interval) {
+      if (state.nextTick - now > interval) state.nextTick = now + interval;
+    } else if (state.nextTick > now) {
+      state.nextTick = now;
+    }
     if (now >= state.nextTick) {
       // Step the deadline rather than resetting it to now, so a frame that
       // lands slightly late doesn't drag the whole rate down. If we fall a
       // few frames behind (a slow frame, a hidden tab), resync instead of
       // bursting to catch up.
-      state.nextTick += interval;
-      if (now - state.nextTick > interval * 4) state.nextTick = now + interval;
+      if (interval) {
+        state.nextTick += interval;
+        if (now - state.nextTick > interval * 4) state.nextTick = now + interval;
+      } else {
+        state.nextTick = now;
+      }
       advance(now);
       const time = clock();
       let seconds = currentSeconds(time);
@@ -908,37 +1667,44 @@ export function createLiveTrains(map) {
       redraw();
     });
   }
-  if (ui.reset) {
-    ui.reset.addEventListener('click', () => {
-      state.dayOverride = null;
-      state.serviceKey = '';
-      state.mode = 'now';
-      state.rendered = null;
-      redraw();
-    });
-  }
+  const goLive = () => {
+    state.dayOverride = null;
+    state.serviceKey = '';
+    state.mode = 'now';
+    state.rendered = null;
+    redraw();
+  };
+  const togglePlayback = () => {
+    if (state.mode === 'playing') {
+      state.mode = 'manual';
+    } else {
+      if (state.mode === 'now') state.picked = clock().seconds;
+      if (state.picked < state.window.start || state.picked >= state.window.end) {
+        state.picked = state.window.start;
+      }
+      state.mode = 'playing';
+    }
+    state.lastAdvance = performance.now();
+    state.rendered = null;
+    redraw();
+  };
+  if (ui.reset) ui.reset.addEventListener('click', goLive);
+  if (followUi.reset) followUi.reset.addEventListener('click', goLive);
+  if (followUi.close) followUi.close.addEventListener('click', stopFollowing);
   if (ui.speed) {
     ui.speed.addEventListener('click', () => {
       state.speed = nextPlaySpeed(state.speed);
       syncSpeedButton();
     });
   }
-  if (ui.play) {
-    ui.play.addEventListener('click', () => {
-      if (state.mode === 'playing') {
-        state.mode = 'manual';
-      } else {
-        if (state.mode === 'now') state.picked = clock().seconds;
-        if (state.picked < state.window.start || state.picked >= state.window.end) {
-          state.picked = state.window.start;
-        }
-        state.mode = 'playing';
-      }
-      state.lastAdvance = performance.now();
-      state.rendered = null;
-      redraw();
+  for (const button of followUi.speedButtons) {
+    button.addEventListener('click', () => {
+      state.speed = Number(button.dataset.speed);
+      syncSpeedButton();
     });
   }
+  if (ui.play) ui.play.addEventListener('click', togglePlayback);
+  if (followUi.play) followUi.play.addEventListener('click', togglePlayback);
 
   const load = () => {
     if (!state.loading) {
@@ -990,6 +1756,7 @@ export function createLiveTrains(map) {
     overlay.setReveal(0);
     state.rebuildSecond = -1;
     state.rebuildAt = 0;
+    applyFollowMode();
     redraw();
     // The panel is visible now, so labels can be measured and de-overlapped.
     buildSliderLabels();
@@ -997,6 +1764,8 @@ export function createLiveTrains(map) {
   };
 
   const disable = () => {
+    stopFollowing();
+    clearTrainHover();
     state.visible = false;
     state.rendered = null;
     state.mode = 'now';
@@ -1016,7 +1785,7 @@ export function createLiveTrains(map) {
       overlay = null;
     }
     if (DEBUG_TRAINS && window.$trainsGL) delete window.$trainsGL;
-    if (ui.panel) ui.panel.hidden = true;
+    applyFollowMode();
     return false;
   };
 
@@ -1038,6 +1807,17 @@ export function createLiveTrains(map) {
   return {
     enable,
     disable,
+    // Allow or refuse starting a follow; disabling also stops the current one.
+    setFollowEnabled: (enabled) => {
+      state.followEnabled = !!enabled;
+      if (!enabled) {
+        stopFollowing();
+        clearTrainHover();
+      }
+    },
+    // Follow the train under a screen point, if there is one.
+    followAt,
+    stopFollowing,
     get visible() {
       return state.visible;
     },

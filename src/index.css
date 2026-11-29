@@ -76,6 +76,32 @@ abbr {
   user-select: none;
   -webkit-user-select: none;
 }
+.maplibregl-canvas.train-hover {
+  cursor: pointer;
+}
+#fog {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    to bottom,
+    #fff 0%,
+    rgba(255, 255, 255, 0.98) 3%,
+    rgba(255, 255, 255, 0.85) 7%,
+    rgba(255, 255, 255, 0.45) 12%,
+    rgba(255, 255, 255, 0) 18%
+  );
+  transition: opacity 0.3s ease-out;
+}
+/* The fog sits above the map and train canvases but below the controls. */
+.maplibregl-ctrl-top-left,
+.maplibregl-ctrl-top-right,
+.maplibregl-ctrl-bottom-left,
+.maplibregl-ctrl-bottom-right {
+  z-index: 3;
+}
 .maplibregl-ctrl-group {
   border-radius: 123123px;
   overflow: hidden;
@@ -837,6 +863,143 @@ body.trains-busy .maplibregl-marker.crowd-marker {
 #trains-time[hidden] {
   display: none;
 }
+/* Following replaces the timetable panel and removes the map's own controls:
+   the camera is the train, so search, layers, compass and locate are noise. */
+body.following #legend,
+body.following #search,
+body.following .maplibregl-ctrl-search,
+body.following .maplibregl-ctrl-trains,
+body.following .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass),
+body.following .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) {
+  display: none;
+}
+/* Map taps are inert while following; the canvas stays in pan mode so the
+   only pointer affordance is the drag that ends following. */
+body.following .maplibregl-canvas {
+  cursor: grab !important;
+}
+#follow-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 230px;
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(20px) saturate(3);
+  -webkit-backdrop-filter: blur(20px) saturate(3);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+#follow-panel[hidden] {
+  display: none;
+}
+#follow-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+#follow-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 40px;
+  flex-shrink: 0;
+}
+#follow-view {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+#follow-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+#follow-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#follow-time {
+  font-size: 14px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  color: #00454d;
+  white-space: nowrap;
+  min-width: 10ch;
+}
+#follow-live {
+  font-size: 11px;
+}
+#follow-close {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(0, 69, 77, 0.25);
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.9);
+  color: #00454d;
+  cursor: pointer;
+}
+#follow-close svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#follow-close:active {
+  filter: brightness(0.9);
+}
+#follow-speeds {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 1px solid rgba(0, 69, 77, 0.25);
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: rgba(255, 255, 255, 0.9);
+}
+#follow-speeds button {
+  width: 100%;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: #00454d;
+  font: inherit;
+  font-size: 11px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 0;
+  cursor: pointer;
+}
+#follow-speeds button + button {
+  border-top: 1px solid rgba(0, 69, 77, 0.16);
+}
+#follow-speeds button.is-active {
+  background-color: teal;
+  color: #fff;
+}
+#follow-speeds button:active {
+  filter: brightness(0.9);
+}
+#follow-minimap {
+  display: block;
+  width: 100%;
+  height: 100px;
+  border-radius: 8px;
+}
 /* Day picker and exact time share the first row, above playback. The select
    is only as wide as its longest option but shrinks before the time field. */
 #trains-time-day-row {
@@ -1087,7 +1250,7 @@ body.trains-busy .maplibregl-marker.crowd-marker {
 /* "Live" button. Two looks: following the real clock is filled red with white
    text; every other state is white with black text and a red outline. When
    there are no trains at the shown time, the outline look is faded. */
-#trains-time-now {
+:is(#trains-time-now, #follow-live) {
   --live-red: #d93025;
   appearance: none;
   -webkit-appearance: none;
@@ -1102,20 +1265,20 @@ body.trains-busy .maplibregl-marker.crowd-marker {
   padding: 3px;
   cursor: pointer;
 }
-#trains-time-now.is-live {
+:is(#trains-time-now, #follow-live).is-live {
   background-color: var(--live-red);
   color: #fff;
 }
 /* Outside operation time: keep the outline style but fade it. */
-#trains-time-now.is-off {
+:is(#trains-time-now, #follow-live).is-off {
   opacity: 0.5;
 }
 /* Breathing indicator: the text fades in and out only while actually live. */
-#trains-time-now .live-text {
+:is(#trains-time-now, #follow-live) .live-text {
   display: inline-block;
   text-transform: uppercase;
 }
-#trains-time-now.is-live .live-text {
+:is(#trains-time-now, #follow-live).is-live .live-text {
   animation: live-breathe 2.4s ease-in-out infinite;
 }
 @keyframes live-breathe {
@@ -1128,20 +1291,20 @@ body.trains-busy .maplibregl-marker.crowd-marker {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #trains-time-now .live-text {
+  :is(#trains-time-now, #follow-live) .live-text {
     animation: none;
   }
 }
-#trains-time-now:active {
+:is(#trains-time-now, #follow-live):active {
   filter: brightness(0.92);
 }
 /* Disabled just means not clickable here; the colours still come from the
    state classes above, so no grey or extra fade is applied. */
-#trains-time-now:disabled {
+:is(#trains-time-now, #follow-live):disabled {
   cursor: default;
   filter: none;
 }
-#trains-time-play {
+:is(#trains-time-play, #follow-play) {
   appearance: none;
   -webkit-appearance: none;
   display: inline-flex;
@@ -1160,23 +1323,23 @@ body.trains-busy .maplibregl-marker.crowd-marker {
   cursor: pointer;
 }
 /* Playing: filled teal chip with a white glyph. */
-#trains-time-play.is-playing {
+:is(#trains-time-play, #follow-play).is-playing {
   background-color: teal;
   color: #fff;
 }
-#trains-time-play:active {
+:is(#trains-time-play, #follow-play):active {
   filter: brightness(0.85);
 }
-#trains-time-play svg {
+:is(#trains-time-play, #follow-play) svg {
   width: 16px;
   height: 16px;
   fill: currentColor;
 }
-#trains-time-play svg.is-hidden {
+:is(#trains-time-play, #follow-play) svg.is-hidden {
   display: none;
 }
 /* The play glyph is nudged right so its optical centre matches the button. */
-#trains-time-play .trains-icon-play {
+:is(#trains-time-play, #follow-play) .trains-icon-play {
   margin-left: 1px;
 }
 
