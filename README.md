@@ -41,8 +41,9 @@ Parcel's default.
 
 ### Scheduled trains
 
-The 🚆 button on the map animates every train on the published timetable, and
-`/#trains` opens the layer directly for sharing or bookmarking.
+The train button on the map animates every train on the published timetable;
+tap it again to tilt the map between the 2D and 3D trains, and close the panel
+to hide them. `/#trains` opens the layer directly for sharing or bookmarking.
 
 - `npm run gtfs` downloads LTA DataMall's GTFS Schedule (Train) feed and rebuilds
   `src/gtfs-trains.json`. It needs an account key in `LTA_ACCOUNT_KEY` or in

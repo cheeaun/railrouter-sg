@@ -62,12 +62,120 @@ abbr {
 .maplibregl-ctrl-emoji {
   font-size: 18px;
 }
-/* MapLibre's own button rules use a translucent background and set the active
-   colour on hover, so the selected shade needs enough specificity to win
-   without a ring or icon filter. */
-.maplibregl-ctrl-group button.maplibregl-ctrl-emoji.active,
-.maplibregl-ctrl-group button.maplibregl-ctrl-emoji.active:hover {
-  background-color: teal;
+/* The trains button draws the map's own car instead of an emoji: the flat
+   icon (flatIcon in gpu-trains.js) while the camera is level, the isometric
+   car once it is tilted. The 2D one is rotated 135° so the nose points
+   bottom-left, which is where the 3D one's nose heads too. Each file in
+   src/icons/ carries its own fills, because page CSS cannot reach inside a
+   <use> target; only `currentColor` is inherited from the button.
+   Both icons stay in the layout and cross-fade: swapping `display` snapped
+   between two silhouettes, and the fade also keeps the 2D/3D shapes from
+   jumping in size while the camera tilts. */
+.maplibregl-ctrl-emoji .trains-icon-car {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  height: auto;
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.maplibregl-ctrl-emoji .trains-icon-car-2d {
+  width: 22px;
+  transform: rotate(135deg);
+  overflow: visible;
+  opacity: 1;
+}
+.maplibregl-ctrl-emoji .trains-icon-car-3d {
+  width: 26px;
+}
+.maplibregl-ctrl-trains button.is-3d .trains-icon-car-2d {
+  opacity: 0;
+}
+.maplibregl-ctrl-trains button.is-3d .trains-icon-car-3d {
+  opacity: 1;
+}
+/* The livery runs on the button, not on the icons: the animation would restart
+   from red on a `display:none` icon every time it came back, and the two icons
+   would then disagree about the colour. */
+.maplibregl-ctrl-trains button {
+  position: relative;
+  color: #fa3615;
+  color: oklch(var(--livery-l) var(--livery-c) var(--livery-h));
+  animation: train-livery 90s linear infinite;
+}
+/* L, C and H are animated separately and recombined into `color`, because a
+   plain colour animation between two oklch() values runs in rectangular Oklab:
+   its midpoint between opposing hues is nearly neutral (yellow → blue passes
+   through #949fa7, chroma 0.017). Interpolating the polar coordinates keeps
+   the chroma of the line colours, so the fade sweeps through vivid hues.
+   Hue is unwrapped past 360° so every segment takes the short way round; the
+   100% value is a full two turns from 0%, so the loop restart is seamless. */
+@property --livery-l {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.6402;
+}
+@property --livery-c {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.2337;
+}
+@property --livery-h {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 31.79deg;
+}
+/* The six MRT line colours — NSL, EWL, NEL, CL, DTL, TEL — each lifted by the
+   shader's ROOF_LIFT (1.18) so the button shows the colour the map draws. The
+   LRT greys, Skytrain and Sentosa pink are deliberately left out. Each colour
+   holds for 8s, then cross-fades over 7s into the next; 90s for the full loop. */
+@keyframes train-livery {
+  0%,
+  8.889% {
+    --livery-l: 0.6402;
+    --livery-c: 0.2337;
+    --livery-h: 31.79deg;
+  }
+  16.667%,
+  25.556% {
+    --livery-l: 0.6645;
+    --livery-c: 0.1833;
+    --livery-h: 149.93deg;
+  }
+  33.333%,
+  42.222% {
+    --livery-l: 0.5555;
+    --livery-c: 0.2628;
+    --livery-h: 322.77deg;
+  }
+  50%,
+  58.889% {
+    --livery-l: 0.8311;
+    --livery-c: 0.1696;
+    --livery-h: 441.18deg;
+  }
+  66.667%,
+  75.556% {
+    --livery-l: 0.5617;
+    --livery-c: 0.2007;
+    --livery-h: 617.16deg;
+  }
+  83.333%,
+  92.222% {
+    --livery-l: 0.6042;
+    --livery-c: 0.125;
+    --livery-h: 775.86deg;
+  }
+  100% {
+    --livery-l: 0.6402;
+    --livery-c: 0.2337;
+    --livery-h: 751.79deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .maplibregl-ctrl-trains button {
+    animation: none;
+  }
 }
 .maplibregl-ctrl-emoji:disabled {
   opacity: 0.6;
@@ -936,10 +1044,14 @@ body.following .maplibregl-canvas {
 #follow-live {
   font-size: 11px;
 }
-#follow-close {
+/* Both panels close with the same small X: the follow panel stops following,
+   the timetable panel turns the trains layer off (it is the only off switch,
+   since the map button only turns the layer on and then flips 2D/3D). */
+:is(#follow-close, #trains-time-close) {
   appearance: none;
   -webkit-appearance: none;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 22px;
@@ -951,7 +1063,7 @@ body.following .maplibregl-canvas {
   color: #00454d;
   cursor: pointer;
 }
-#follow-close svg {
+:is(#follow-close, #trains-time-close) svg {
   width: 11px;
   height: 11px;
   fill: none;
@@ -959,7 +1071,7 @@ body.following .maplibregl-canvas {
   stroke-width: 2;
   stroke-linecap: round;
 }
-#follow-close:active {
+:is(#follow-close, #trains-time-close):active {
   filter: brightness(0.9);
 }
 #follow-speeds {
@@ -1005,9 +1117,14 @@ body.following .maplibregl-canvas {
 #trains-time-day-row {
   display: flex;
   align-items: center;
+  /* Stretch to the panel's edge so the close button can sit on the right. */
+  align-self: stretch;
   gap: 8px;
   min-width: 0;
   max-width: 100%;
+}
+#trains-time-close {
+  margin-left: auto;
 }
 #trains-time-day {
   flex: 0 1 auto;

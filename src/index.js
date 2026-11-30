@@ -4,6 +4,8 @@ import { stationArrivals } from './station-arrivals';
 import { fogAmount } from './fog.mjs';
 import style from './basemap-style.json';
 import tamilFont from './fonts/NotoSansTamil-Regular.woff2' with {type: 'url'};
+import trainIcon2d from './icons/train-car-2d.svg' with {type: 'url'};
+import trainIcon3d from './icons/train-car-3d.svg' with {type: 'url'};
 // Let Parcel bundle MapLibre's worker (with a hashed filename for caching).
 maplibregl.setWorkerUrl(
   new URL('../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString(),
@@ -1411,11 +1413,34 @@ const searchControl = new SearchControl({
 });
 map.addControl(searchControl, 'bottom-right');
 
-const liveTrains = createLiveTrains(map);
+// The panel's X is the layer's only off switch now, and it lives inside
+// live-trains.js, so the hash has to be cleared from out here.
+const liveTrains = createLiveTrains(map, {
+  // Also refresh the button's title: the layer went off, so the next tap
+  // turns it on again rather than tilting the camera.
+  onDisable: () => {
+    syncTrainsHash(false);
+    trainsControl.syncLabel();
+  },
+});
 
+// The renderer swaps the flat icon for the car model above this pitch
+// (gpu-trains.js switches at 5 deg), so the button's icon follows the same
+// threshold. 60 is the angle the station sheet tilts to, so "3D" means the
+// same thing wherever it is triggered.
+const TILT_PITCH = 5;
+const THREE_D_PITCH = 60;
+
+// The map's own cars: src/icons/train-car-2d.svg copies flatIcon in
+// gpu-trains.js at 38:16, and src/icons/train-car-3d.svg is that same car
+// projected isometrically. Both are referenced with <use> rather than loaded as
+// <img>, so their `currentColor` fills still receive the button's train-livery
+// animation (page CSS cannot select inside an <img>).
+const trainIcon = (url, variant, viewBox) =>
+  `<svg class="trains-icon-car trains-icon-car-${variant}" viewBox="${viewBox}" aria-hidden="true"><use href="${url}#car" /></svg>`;
 class TrainsControl {
   constructor(options) {
-    this.options = { onToggle: async () => false, ...options };
+    this.options = { onClick: async () => { }, isOn: () => false, ...options };
   }
 
   onAdd(map) {
@@ -1425,36 +1450,59 @@ class TrainsControl {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'maplibregl-ctrl-emoji';
-    button.title = 'Show trains on the published timetable';
-    button.setAttribute('aria-label', button.title);
-    button.setAttribute('aria-pressed', 'false');
-    button.innerHTML = '<span>🚆</span>';
+    button.innerHTML =
+      trainIcon(trainIcon2d, '2d', '0 0 38 16') +
+      trainIcon(trainIcon3d, '3d', '-24 -27 48 43');
     button.onclick = async () => {
       button.disabled = true;
       try {
-        this.setActive(await this.options.onToggle());
+        await this.options.onClick();
       } catch (error) {
         console.warn('Could not load the train timetable', error);
       } finally {
         button.disabled = false;
+        this.syncLabel();
       }
     };
-    container.appendChild(button);
     this._button = button;
     this._container = container;
+    // The icon and the title both follow the camera: level shows the flat car,
+    // tilted shows the model — the same switch the renderer makes.
+    this._syncTilt = () => {
+      button.classList.toggle('is-3d', map.getPitch() > TILT_PITCH);
+      this.syncLabel();
+    };
+    map.on('pitch', this._syncTilt);
+    this._syncTilt();
+    container.appendChild(button);
     return this._container;
   }
 
-  setActive(active) {
+  // The title always says what the next tap does; there is no pressed state,
+  // since the button only ever turns the layer on.
+  syncLabel() {
     if (!this._button) return;
-    this._button.classList.toggle('active', active);
-    this._button.setAttribute('aria-pressed', String(active));
+    let title = 'Show trains on the published timetable';
+    if (this.options.isOn()) {
+      title = this._button.classList.contains('is-3d')
+        ? 'Flatten the map to see the trains in 2D'
+        : 'Tilt the map to see the trains in 3D';
+    }
+    // `pitch` fires every frame of a drag, so only touch the DOM when the
+    // label actually changes.
+    if (title === this._label) return;
+    this._label = title;
+    this._button.title = title;
+    this._button.setAttribute('aria-label', title);
   }
 
   onRemove() {
+    this._map.off('pitch', this._syncTilt);
     this._container.parentNode.removeChild(this._container);
     this._map = undefined;
     this._button = undefined;
+    this._syncTilt = undefined;
+    this._label = undefined;
   }
 }
 const isTrainsHash = () => location.hash.replace(/^#/, '') === 'trains';
@@ -1491,10 +1539,19 @@ const syncTrainsHash = (active) => {
 };
 
 const trainsControl = new TrainsControl({
-  onToggle: async () => {
-    const active = await liveTrains.toggle();
-    syncTrainsHash(active);
-    return active;
+  isOn: () => liveTrains.visible,
+  // The first tap turns the layer on. Every tap after that flips the camera
+  // between level and tilted, which is what moves the cars between their 2D
+  // and 3D drawings — so the button never turns the layer off again.
+  onClick: async () => {
+    if (!liveTrains.visible) {
+      syncTrainsHash(await liveTrains.enable());
+      return;
+    }
+    map.easeTo({
+      pitch: map.getPitch() > TILT_PITCH ? 0 : THREE_D_PITCH,
+      duration: 500,
+    });
   },
 });
 map.addControl(trainsControl, 'bottom-right');
@@ -1506,8 +1563,9 @@ searchControl._container.after(trainsControl._container);
 const enableTrainsFromHash = async () => {
   if (liveTrains.visible || !isTrainsHash()) return;
   try {
-    trainsControl.setActive(await liveTrains.enable());
+    await liveTrains.enable();
     ownsTrainsHash = true;
+    trainsControl.syncLabel();
   } catch (error) {
     console.warn('Could not load the train timetable', error);
   }

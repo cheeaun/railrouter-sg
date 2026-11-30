@@ -175,7 +175,9 @@ function fromTimeValue(value) {
   return total < SERVICE_DAY_CUTOFF ? total + 86400 : total;
 }
 
-export function createLiveTrains(map) {
+// onDisable runs when the panel's X turns the layer off; index.js owns the
+// #trains hash, so it clears it from its side of the callback.
+export function createLiveTrains(map, { onDisable } = {}) {
   let overlay = null;
   // Active trips written by buildInstances, INSTANCE_STRIDE floats each.
   let instanceData = new Float32Array(4096 * INSTANCE_STRIDE);
@@ -255,6 +257,7 @@ export function createLiveTrains(map) {
     day: document.getElementById('trains-time-day'),
     field: document.getElementById('trains-time-field'),
     reset: document.getElementById('trains-time-now'),
+    close: document.getElementById('trains-time-close'),
     play: document.getElementById('trains-time-play'),
     speed: document.getElementById('trains-time-speed'),
     total: document.getElementById('trains-time-total'),
@@ -1805,6 +1808,13 @@ export function createLiveTrains(map) {
     applyFollowMode();
     return false;
   };
+
+  // The map button only ever turns the layer on, so this X is the one way to
+  // turn it back off (and to dismiss the panel).
+  ui.close?.addEventListener('click', () => {
+    disable();
+    onDisable?.();
+  });
 
   // The GPU hides a line's trains below its minzoom every frame, but the count
   // pills are DOM and need a nudge when that threshold is crossed.
