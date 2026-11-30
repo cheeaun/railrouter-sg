@@ -1,0 +1,41 @@
+<!-- The same car as train-car-2d.svg, seen isometrically for when the map is
+     tilted: the footprint buildCarMesh() uses (gpu-trains.js: 38x16, r4.5)
+     extruded to CAR_HEIGHT (11), projected with the nose (+x) heading
+     bottom-left, then shaded with the shader's own rules — the roof at
+     ROOF_LIFT, each side face at mix(1, 0.8, |n.x|) of the line colour, the
+     windscreen across the nose, and the outline pass's 2-unit black rim as the
+     silhouette. The face fills darken `currentColor` (the lifted tone the
+     livery keyframes carry) by those same factors. Every face is a flat
+     polygon, so a car model change means re-projecting this by hand. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="43" viewBox="-24 -27 48 43">
+  <style>
+    .car-rim {
+      fill: #111;
+    }
+    .car-glass {
+      fill: #090909;
+    }
+    .car-roof {
+      fill: currentColor;
+    }
+  </style>
+  <g id="car">
+    <path class="car-rim" d="M-23.55 -7.50L-23.28 -8.69L-22.48 -9.80L-21.22 -10.75L3.90 -25.25L5.55 -25.98L7.47 -26.44L9.53 -26.60L11.59 -26.44L13.51 -25.98L15.16 -25.25L21.22 -21.75L22.48 -20.80L23.28 -19.69L23.55 -18.50L23.55 -3.50L23.28 -2.31L22.48 -1.20L21.22 -0.25L-3.90 14.25L-5.55 14.98L-7.47 15.44L-9.53 15.60L-11.59 15.44L-13.51 14.98L-15.16 14.25L-21.22 10.75L-22.48 9.80L-23.28 8.69L-23.55 7.50Z" />
+    <path style="fill: color-mix(in srgb, currentColor 68%, #000)" d="M-13.42 0.25L-12.28 0.76L-12.28 11.76L-13.42 11.25Z" />
+    <path style="fill: color-mix(in srgb, currentColor 69%, #000)" d="M-12.28 0.76L-10.95 1.07L-10.95 12.07L-12.28 11.76Z" />
+    <path style="fill: color-mix(in srgb, currentColor 71%, #000)" d="M-10.95 1.07L-9.53 1.18L-9.53 12.18L-10.95 12.07Z" />
+    <path style="fill: color-mix(in srgb, currentColor 74%, #000)" d="M-9.53 1.18L-8.10 1.07L-8.10 12.07L-9.53 12.18Z" />
+    <path style="fill: color-mix(in srgb, currentColor 78%, #000)" d="M-8.10 1.07L-6.77 0.76L-6.77 11.76L-8.10 12.07Z" />
+    <path style="fill: color-mix(in srgb, currentColor 83%, #000)" d="M-6.77 0.76L-5.63 0.25L-5.63 11.25L-6.77 11.76Z" />
+    <path style="fill: color-mix(in srgb, currentColor 85%, #000)" d="M-5.63 0.25L19.49 -14.25L19.49 -3.25L-5.63 11.25Z" />
+    <path style="fill: color-mix(in srgb, currentColor 83%, #000)" d="M19.49 -14.25L20.36 -14.91L20.36 -3.91L19.49 -3.25Z" />
+    <path style="fill: color-mix(in srgb, currentColor 78%, #000)" d="M20.36 -14.91L20.91 -15.68L20.91 -4.68L20.36 -3.91Z" />
+    <path style="fill: color-mix(in srgb, currentColor 74%, #000)" d="M20.91 -15.68L21.10 -16.50L21.10 -5.50L20.91 -4.68Z" />
+    <path style="fill: color-mix(in srgb, currentColor 71%, #000)" d="M-21.10 -5.50L-20.91 -4.68L-20.91 6.32L-21.10 5.50Z" />
+    <path style="fill: color-mix(in srgb, currentColor 69%, #000)" d="M-20.91 -4.68L-20.36 -3.91L-20.36 7.09L-20.91 6.32Z" />
+    <path style="fill: color-mix(in srgb, currentColor 68%, #000)" d="M-20.36 -3.91L-19.49 -3.25L-19.49 7.75L-20.36 7.09Z" />
+    <path style="fill: color-mix(in srgb, currentColor 68%, #000)" d="M-19.49 -3.25L-13.42 0.25L-13.42 11.25L-19.49 7.75Z" />
+    <path class="car-glass" d="M-13.42 1.75L-12.28 2.26L-12.28 8.76L-13.42 8.25ZM-12.28 2.26L-10.95 2.57L-10.95 9.07L-12.28 8.76ZM-10.95 2.57L-9.53 2.68L-9.53 9.18L-10.95 9.07ZM-9.53 2.68L-8.10 2.57L-8.10 9.07L-9.53 9.18ZM-8.10 2.57L-6.77 2.26L-6.77 8.76L-8.10 9.07ZM-6.77 2.26L-5.63 1.75L-5.63 8.25L-6.77 8.76ZM-19.49 -6.25L-20.36 -5.59L-20.36 0.91L-19.49 0.25ZM-20.36 -5.59L-20.91 -4.82L-20.91 1.68L-20.36 0.91ZM-20.91 -4.82L-21.10 -4.00L-21.10 2.50L-20.91 1.68ZM-21.10 -4.00L-20.91 -3.18L-20.91 3.32L-21.10 2.50ZM-20.91 -3.18L-20.36 -2.41L-20.36 4.09L-20.91 3.32ZM-20.36 -2.41L-19.49 -1.75L-19.49 4.75L-20.36 4.09ZM-19.49 -1.75L-13.42 1.75L-13.42 8.25L-19.49 4.75Z" />
+    <path class="car-roof" d="M-13.42 0.25L-12.28 0.76L-10.95 1.07L-9.53 1.18L-8.10 1.07L-6.77 0.76L-5.63 0.25L19.49 -14.25L20.36 -14.91L20.91 -15.68L21.10 -16.50L20.91 -17.32L20.36 -18.09L19.49 -18.75L13.42 -22.25L12.28 -22.76L10.95 -23.07L9.53 -23.18L8.10 -23.07L6.77 -22.76L5.63 -22.25L-19.49 -7.75L-20.36 -7.09L-20.91 -6.32L-21.10 -5.50L-20.91 -4.68L-20.36 -3.91L-19.49 -3.25Z" />
+  </g>
+</svg>
