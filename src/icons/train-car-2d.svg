@@ -3,10 +3,12 @@
      proportions. The nose is at +x; the button rotates the icon 135° with CSS
      so it heads bottom-left.
 
-     index.js loads this file through <use href="...#car">, so the body can stay
-     `currentColor` and the button's train-livery animation still paints it.
-     Keep the style block: page CSS cannot reach inside a referenced document. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="38" height="16" viewBox="0 0 38 16">
+     index.js inlines this file with `bundle-text:` instead of referencing it
+     through <use>: Safari does not pass `currentColor` into an external <use>
+     shadow tree, so both icons turned solid black there. Inlined, the body
+     stays `currentColor` and the button's train-livery animation paints it.
+     Keep the style block: it keeps the icon self-contained. -->
+<svg class="trains-icon-car trains-icon-car-2d" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="38" height="16" viewBox="0 0 38 16">
   <style>
     .car-ring {
       fill: #111;
@@ -18,7 +20,7 @@
       fill: #000;
     }
   </style>
-  <g id="car">
+  <g>
     <rect class="car-ring" width="38" height="16" rx="6" />
     <rect class="car-body" x="2" y="2" width="34" height="12" rx="4" />
     <rect class="car-window" x="28" y="4" width="6" height="8" rx="2" />

@@ -4,8 +4,8 @@ import { stationArrivals } from './station-arrivals';
 import { fogAmount } from './fog.mjs';
 import style from './basemap-style.json';
 import tamilFont from './fonts/NotoSansTamil-Regular.woff2' with {type: 'url'};
-import trainIcon2d from './icons/train-car-2d.svg' with {type: 'url'};
-import trainIcon3d from './icons/train-car-3d.svg' with {type: 'url'};
+import trainIcon2d from 'bundle-text:./icons/train-car-2d.svg';
+import trainIcon3d from 'bundle-text:./icons/train-car-3d.svg';
 // Let Parcel bundle MapLibre's worker (with a hashed filename for caching).
 maplibregl.setWorkerUrl(
   new URL('../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString(),
@@ -1433,11 +1433,11 @@ const THREE_D_PITCH = 60;
 
 // The map's own cars: src/icons/train-car-2d.svg copies flatIcon in
 // gpu-trains.js at 38:16, and src/icons/train-car-3d.svg is that same car
-// projected isometrically. Both are referenced with <use> rather than loaded as
-// <img>, so their `currentColor` fills still receive the button's train-livery
-// animation (page CSS cannot select inside an <img>).
-const trainIcon = (url, variant, viewBox) =>
-  `<svg class="trains-icon-car trains-icon-car-${variant}" viewBox="${viewBox}" aria-hidden="true"><use href="${url}#car" /></svg>`;
+// projected isometrically. Both are inlined rather than loaded as <img> or
+// referenced with <use>, so their `currentColor` fills receive the button's
+// train-livery animation. Inlining also matters on Safari: it does not pass
+// `currentColor` into the shadow tree of an <use> pointing at another file, so
+// the icons rendered solid black there.
 class TrainsControl {
   constructor(options) {
     this.options = { onClick: async () => { }, isOn: () => false, ...options };
@@ -1450,9 +1450,7 @@ class TrainsControl {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'maplibregl-ctrl-emoji';
-    button.innerHTML =
-      trainIcon(trainIcon2d, '2d', '0 0 38 16') +
-      trainIcon(trainIcon3d, '3d', '-24 -27 48 43');
+    button.innerHTML = trainIcon2d + trainIcon3d;
     button.onclick = async () => {
       button.disabled = true;
       try {

@@ -6,8 +6,11 @@
      windscreen across the nose, and the outline pass's 2-unit black rim as the
      silhouette. The face fills darken `currentColor` (the lifted tone the
      livery keyframes carry) by those same factors. Every face is a flat
-     polygon, so a car model change means re-projecting this by hand. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="43" viewBox="-24 -27 48 43">
+     polygon, so a car model change means re-projecting this by hand.
+
+     Like the 2D car, index.js inlines this file with `bundle-text:` so
+     `currentColor` inherits from the button in every browser. -->
+<svg class="trains-icon-car trains-icon-car-3d" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="48" height="43" viewBox="-24 -27 48 43">
   <style>
     .car-rim {
       fill: #111;
@@ -19,7 +22,7 @@
       fill: currentColor;
     }
   </style>
-  <g id="car">
+  <g>
     <path class="car-rim" d="M-23.55 -7.50L-23.28 -8.69L-22.48 -9.80L-21.22 -10.75L3.90 -25.25L5.55 -25.98L7.47 -26.44L9.53 -26.60L11.59 -26.44L13.51 -25.98L15.16 -25.25L21.22 -21.75L22.48 -20.80L23.28 -19.69L23.55 -18.50L23.55 -3.50L23.28 -2.31L22.48 -1.20L21.22 -0.25L-3.90 14.25L-5.55 14.98L-7.47 15.44L-9.53 15.60L-11.59 15.44L-13.51 14.98L-15.16 14.25L-21.22 10.75L-22.48 9.80L-23.28 8.69L-23.55 7.50Z" />
     <path style="fill: color-mix(in srgb, currentColor 68%, #000)" d="M-13.42 0.25L-12.28 0.76L-12.28 11.76L-13.42 11.25Z" />
     <path style="fill: color-mix(in srgb, currentColor 69%, #000)" d="M-12.28 0.76L-10.95 1.07L-10.95 12.07L-12.28 11.76Z" />

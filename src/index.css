@@ -66,8 +66,8 @@ abbr {
    icon (flatIcon in gpu-trains.js) while the camera is level, the isometric
    car once it is tilted. The 2D one is rotated 135° so the nose points
    bottom-left, which is where the 3D one's nose heads too. Each file in
-   src/icons/ carries its own fills, because page CSS cannot reach inside a
-   <use> target; only `currentColor` is inherited from the button.
+   src/icons/ is inlined via `bundle-text:`, so its `currentColor` fills inherit
+   from the button; an external <use> would lose `currentColor` on Safari.
    Both icons stay in the layout and cross-fade: swapping `display` snapped
    between two silhouettes, and the fade also keeps the 2D/3D shapes from
    jumping in size while the camera tilts. */
