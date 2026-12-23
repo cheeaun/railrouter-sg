@@ -22,6 +22,7 @@
     "gtfs": "node scripts/download-gtfs.mjs && node scripts/build-other-timetable.mjs",
     "holidays": "node scripts/download-holidays.mjs",
     "links": "node scripts/build-station-links.mjs",
+    "stations": "node scripts/gen-stations-sprite.mjs",
     "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
@@ -34,8 +35,11 @@
     "workbox-strategies": "~7.4.1"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "cpy-cli": "~7.0.0",
-    "parcel": "^3.0.0-0"
+    "opentype.js": "^2.0.2",
+    "parcel": "^3.0.0-0",
+    "pngquant-bin": "^9.0.0"
   },
   "browserslist": [
     ">0.25%",

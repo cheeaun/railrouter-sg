@@ -76,18 +76,9 @@ From my other repo: **[cheeaun/sgraildata](https://github.com/cheeaun/sgraildata
 
 ### Generating station code markers
 
-1. Go to https://codepen.io/cheeaun/full/pogQjgV
-2. Paste all the train codes. (`/data/raw/sg-stations-codes.txt` from `sgraildata` repo)
-3. Click "Generate Images" button to download ZIP file of SVG images.
-4. Extract files from the ZIP file.
-5. Go to https://www.facetstudios.com/sprite-generator
-6. Drag/Upload all SVG files to the site.
-7. Uncheck "Export for retina". Check "Generate JSON".
-8. Click "Download Files" button.
-9. Extract files from ZIP file.
-10. Move & rename sprite image to `src/stations.png`. Optimize the image with [TinyPNG](https://tinypng.com/).
-11. Move & rename sprite JSON to `scripts/sprite.json`.
-12. Run `node scripts/gen-stations-sprite.js` which will generate `src/stations.json`.
+`npm run stations` rebuilds `src/stations.png` and `src/stations.json` from
+`src/sg-rail.geo.json`. Run `scripts/update-rail-data.sh` first if the station
+data has changed.
 
 ### Map & tiles
 
@@ -100,4 +91,5 @@ Tamil station names use MapLibre's `font-faces` feature with a self-hosted Noto 
 ## License
 
 - Data: © [LTA](https://www.lta.gov.sg/content/ltagov/en/terms-of-use.html) © [Data.gov.sg](https://data.gov.sg/privacy-and-website-terms#site-terms) © [SMRT](https://www.smrt.com.sg/Terms-of-Use) © [SBS](https://www.sbstransit.com.sg/conditions-for-use)
+- LTAIdentity font: [jglim/IdentityFont](https://github.com/jglim/IdentityFont)
 - Everything else: [MIT](http://cheeaun.mit-license.org/)
