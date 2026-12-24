@@ -24,6 +24,10 @@
   --map-bg: light-dark(#faf8f5, #11161c);
   --sheet-bg: light-dark(#fff, #141b22);
   --sheet-shadow: light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.35));
+  --sheet-header-shadow: light-dark(
+    rgba(0, 0, 0, 0.25),
+    rgba(111, 214, 204, 0.35)
+  );
   --backdrop: light-dark(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.65));
   --sheet-modal-shadow: light-dark(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.7));
   --close-bg: light-dark(gainsboro, #26313b);
@@ -634,7 +638,7 @@ abbr {
   left: 0;
   border-radius: 50%;
   z-index: -1;
-  box-shadow: 0 0 20px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 20px var(--sheet-header-shadow);
 }
 #station .scrollable {
   padding: 0 16px 16px;
