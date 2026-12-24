@@ -1465,19 +1465,14 @@ const stationHash = (properties) => {
     });
   });
   // TODO: Remove this start-time check for the new stations after 26 Dec 2026 SGT.
-  // First scheduled train at each new station, from the GTFS timetable.
-  // Crowd density stays hidden until that station starts operating, then it
-  // shows permanently.
-  const crowdStarts = new Map([
-    ['DT37', new Date('2026-12-26T05:32:12+08:00').getTime()], // 5:32am
-    ['TE31', new Date('2026-12-26T05:32:12+08:00').getTime()], // 5:32am
-    ['DT36', new Date('2026-12-26T05:33:48+08:00').getTime()], // 5:33am
-    ['TE30', new Date('2026-12-26T05:37:17+08:00').getTime()], // 5:37am
-  ]);
+  // Opening day for the new stations is 26 Dec 2026 SGT, starting at 12pm.
+  // Crowd density stays hidden until then, then shows permanently.
+  const CROWD_START = new Date('2026-12-26T12:00:00+08:00').getTime();
+  const crowdStartStations = new Set(['DT37', 'TE31', 'DT36', 'TE30']);
 
-  // A one-hour grace period after the first scheduled train: opening-day
-  // service can start late or run unsettled, so showing crowd readings in that
-  // window would be misleading.
+  // A one-hour grace period after the opening time: opening-day service can
+  // start late or run unsettled, so showing crowd readings in that window
+  // would be misleading.
   const CROWD_START_BUFFER = 60 * 60 * 1000;
 
   const renderCrowd = () => {
@@ -1500,8 +1495,7 @@ const stationHash = (properties) => {
         results.data.forEach((r) => {
           const { station, crowdLevel } = r;
           if (crowdLevel !== 'h' && crowdLevel !== 'm') return;
-          const start = crowdStarts.get(station);
-          if (start !== undefined && now < start + CROWD_START_BUFFER) return;
+          if (crowdStartStations.has(station) && now < CROWD_START + CROWD_START_BUFFER) return;
           const f = data.features.find(
             (f) => f.properties.station_codes && f.properties.station_codes.split('-').includes(station),
           );
