@@ -1,6 +1,6 @@
-<!DOCTYPE html><script type=application/json data-parcel-manifest>{"NotoSansTamil-Regular-d49ce7360db031ab.woff2":"NotoSansTamil-Regular-bvsnaihi.woff2","exit-bddea589b1a54c28.png":"exit-ygjdgcpa.png","gtfs-trains-b67094858440d22f.json":"gtfs-trains-mz7q5lpv.json","maplibre-gl-worker-be2c33db9d7e1ed3.js":"maplibre-gl-worker-efxinlxx.js","public-holidays-950225218dbd969f.json":"public-holidays-issif4qt.json","sg-rail-da1f6f0763dd8f1d.json":"sg-rail-4yquybgu.json","sg-rail-other-0e36c4761b217b5e.json":"sg-rail-other-a7vc37cm.json","sg-rail-walks-0f01a6052ef66233.json":"sg-rail-walks-5cwixahr.json","stations-d3299f3d40ed7c80.png":"stations-v27pb5fz.png","walk-c7caeb67fd73889b.png":"walk-wnyquzu7.png"}</script><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>
+<!DOCTYPE html><script type=application/json data-parcel-manifest>{"NotoSansTamil-Regular-d49ce7360db031ab.woff2":"NotoSansTamil-Regular-bvsnaihi.woff2","exit-bddea589b1a54c28.png":"exit-ygjdgcpa.png","gtfs-trains-b67094858440d22f.json":"gtfs-trains-vdlis3l2.json","maplibre-gl-worker-be2c33db9d7e1ed3.js":"maplibre-gl-worker-efxinlxx.js","public-holidays-950225218dbd969f.json":"public-holidays-issif4qt.json","sg-rail-da1f6f0763dd8f1d.json":"sg-rail-fy4jfdci.json","sg-rail-other-0e36c4761b217b5e.json":"sg-rail-other-a7vc37cm.json","sg-rail-walks-0f01a6052ef66233.json":"sg-rail-walks-5cwixahr.json","stations-d3299f3d40ed7c80.png":"stations-ivclxihl.png","walk-c7caeb67fd73889b.png":"walk-wnyquzu7.png"}</script><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><meta name=theme-color content=#faf8f5><script>(()=>{let e="auto";try{e=localStorage.getItem("railrouter-sg:theme")||"auto";}catch{}["light","dark","auto"].includes(e)||(e="auto");let t="auto"===e?matchMedia("(prefers-color-scheme: dark)").matches:"dark"===e;document.documentElement.dataset.theme=e;let a=document.querySelector('meta[name="theme-color"]');a&&(a.content=t?"#11161c":"#faf8f5");})();</script><title>
   RailRouter SG – Explore MRT and LRT rail routes in Singapore – Singapore train map
-</title><link rel=stylesheet href=/index-zkv6pla5.css><meta name=description content="Explore MRT and LRT rail routes in Singapore"><link rel=preload as=fetch href=/sg-rail-4yquybgu.json crossorigin=anonymous><link rel=preload as=fetch href=/sg-rail-other-a7vc37cm.json crossorigin=anonymous><meta name=twitter:card content=summary_large_image><meta name=twitter:site content="RailRouter SG"><meta name=twitter:url property=og:url content=https://railrouter.sg><meta name=twitter:title property=og:title content="RailRouter SG"><meta name=twitter:description property=og:description content="Explore MRT and LRT rail routes in Singapore."><meta name=twitter:image property=og:image content=https://i.imgur.com/xtVTBLR.png><link rel=manifest href=/index.webmanifest><link rel=icon type=image/png sizes=192x192 href=/icon-192-opz4pxme.png><link rel=apple-touch-icon sizes=192x192 href=/icon-192-opz4pxme.png><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-title content="RailRouter SG"><div id=station class=sheet></div>
+</title><link rel=stylesheet href=/index-zuweegez.css><meta name=description content="Explore MRT and LRT rail routes in Singapore"><link rel=preload as=fetch href=/sg-rail-fy4jfdci.json crossorigin=anonymous><link rel=preload as=fetch href=/sg-rail-other-a7vc37cm.json crossorigin=anonymous><meta name=twitter:card content=summary_large_image><meta name=twitter:site content="RailRouter SG"><meta name=twitter:url property=og:url content=https://railrouter.sg><meta name=twitter:title property=og:title content="RailRouter SG"><meta name=twitter:description property=og:description content="Explore MRT and LRT rail routes in Singapore."><meta name=twitter:image property=og:image content=https://i.imgur.com/xtVTBLR.png><link rel=manifest href=/index.webmanifest><link rel=icon type=image/png sizes=192x192 href=/icon-192-opz4pxme.png><link rel=apple-touch-icon sizes=192x192 href=/icon-192-opz4pxme.png><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-title content="RailRouter SG"><div id=station class=sheet></div>
 <button type=button class=sheet-close></button>
 <div id=map></div>
 <div id=home class="modal sheet">
@@ -27,6 +27,23 @@
     <a href=https://busrouter.sg/ target=_blank class=ib>🚍 BusRouter SG</a>
     <a href=https://taxirouter.sg/ target=_blank class=ib>🚖 TaxiRouter SG</a>
   </p>
+  <div class=theme-setting>
+    <span class=theme-setting-label id=theme-setting-label>Appearance</span>
+    <div class=theme-switcher role=group aria-labelledby=theme-setting-label>
+      <button type=button data-theme-choice=light aria-pressed=false>
+        <svg viewBox="0 0 24 24" aria-hidden=true><circle cx=12 cy=12 r=4 /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        <span>Light</span>
+      </button>
+      <button type=button data-theme-choice=dark aria-pressed=false>
+        <svg viewBox="0 0 24 24" aria-hidden=true><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+        <span>Dark</span>
+      </button>
+      <button type=button data-theme-choice=auto aria-pressed=false>
+        <svg viewBox="0 0 24 24" aria-hidden=true><circle cx=12 cy=12 r=8.5 /><path class=fill d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg>
+        <span>Auto</span>
+      </button>
+    </div>
+  </div>
   <button type=button class=btn id=btn-close-home>Let's explore!</button>
 </div>
 <div id=bottom-left>
@@ -123,7 +140,7 @@
   </ul>
 </div>
 <div class=sheet-cover></div>
-<script type=module src=/index-eo45h6zx.js></script>
+<script type=module src=/index-mth3taga.js></script>
 
 
 <script async src="https://www.googletagmanager.com/gtag/js?id=UA-23235796-6"></script>
