@@ -321,6 +321,14 @@
     "sbs": "https://www.sbstransit.com.sg/Service/TrainInformation?TrainLine=DTL&Station=XPO",
     "smrt": "https://journey.smrt.com.sg/journey/station_info/expo/map/"
   },
+  "DT36": {
+    "ltg": "https://landtransportguru.net/xilin-station/",
+    "sgtrains": "https://www.sgtrains.com/network-dtl.html#DT36"
+  },
+  "DT37-TE31": {
+    "ltg": "https://landtransportguru.net/sungei-bedok-station/",
+    "sgtrains": "https://www.sgtrains.com/network-dtl.html#DT37"
+  },
   "DT4": {
     "ltg": "https://landtransportguru.net/hume-station/",
     "sgtrains": "https://www.sgtrains.com/network-dtl.html#DT4",
@@ -951,6 +959,10 @@
     "ltg": "https://landtransportguru.net/woodlands-south-station/",
     "sgtrains": "https://www.sgtrains.com/network-tel.html#TE3",
     "smrt": "https://journey.smrt.com.sg/journey/station_info/woodlands%20south/map/"
+  },
+  "TE30": {
+    "ltg": "https://landtransportguru.net/bedok-south-station/",
+    "sgtrains": "https://www.sgtrains.com/network-tel.html#TE30"
   },
   "TE4": {
     "ltg": "https://landtransportguru.net/springleaf-station/",

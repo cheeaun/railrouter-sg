@@ -1290,6 +1290,10 @@ const stationHash = (properties) => {
       m.getElement().style.cursor = zoom >= 13 ? 'pointer' : '';
     });
   });
+  // TODO: Remove this crowd suppression for the new stations after 26 Dec 2026 SGT.
+  const crowdHiddenUntil = new Date('2026-12-26T00:00:00+08:00').getTime();
+  const crowdHiddenStations = new Set(['TE30', 'DT36', 'DT37', 'TE31']);
+
   const renderCrowd = () => {
     markers.forEach((m) => {
       m.remove();
@@ -1298,6 +1302,7 @@ const stationHash = (properties) => {
     fetch('https://sg-rail-crowd.cheeaun.workers.dev/')
       .then((res) => res.json())
       .then((results) => {
+        const hideNewStations = Date.now() < crowdHiddenUntil;
         const zoom = map.getZoom();
         const large = zoom >= 12;
         const larger = zoom >= 15;
@@ -1308,6 +1313,7 @@ const stationHash = (properties) => {
         const byStation = new Map();
         results.data.forEach((r) => {
           const { station, crowdLevel } = r;
+          if (hideNewStations && crowdHiddenStations.has(station)) return;
           if (crowdLevel !== 'h' && crowdLevel !== 'm') return;
           const f = data.features.find(
             (f) => f.properties.station_codes && f.properties.station_codes.split('-').includes(station),
