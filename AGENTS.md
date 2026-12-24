@@ -15,6 +15,7 @@ npm run holidays # rebuild src/public-holidays.json from data.gov.sg
 npm run gen-style # regenerate src/basemap-style.json + src/basemap-dark-style.json from OpenFreeMap's Bright style
 npm run links    # rebuild src/station-links.json from the external station pages
 npm run stations # rebuild src/stations.png + src/stations.json from the rail geometry
+npm run screenshots # append new README screenshots (light + dark) to screenshots/
 ```
 
 There is no lint or format script wired up, even though `.oxfmtrc.json` exists
@@ -25,6 +26,21 @@ before the browser shows it. Worse: Parcel can serve a **stale bundle** after a
 restart, so if a change appears not to take effect, check the bundle hash in the
 page (`index-<hash>.js`) changed, or hard-reload with a fresh `?v=` query param,
 before debugging your code.
+
+## README screenshots
+
+`npm run screenshots` appends a new numbered set to `screenshots/`: three scenes
+in light and dark, as `screenshot-N.jpg` and `screenshot-N-dark.jpg`. It never
+deletes or overwrites committed screenshots. The next number is one past the
+highest in `HEAD`; a locally generated set that is still uncommitted is
+overwritten, so rerunning before committing is idempotent. Update the
+`<picture>` paths in `README.md` after committing a new set. The script needs the
+`agent-browser` CLI, auto-starts `npm start`, captures JPEGs at 568x320 @2x with
+reduced motion, re-encodes them as optimised progressive mozjpeg JPEGs at
+quality 78, and pins the 3D trains shot to weekday 18:00 with the timetable panel
+hidden for the capture. Basemap tiles and labels come from OpenFreeMap at capture
+time, so identical bytes across runs are not guaranteed even though the viewport,
+theme, and timetable are fixed.
 
 ## Layout
 
@@ -46,6 +62,7 @@ before debugging your code.
 - `scripts/sprite-packer.mjs` — the Facet Studios binary-tree guillotine packer (descending width, first-fit left/right, split axis chosen by leftover width vs height, square canvas grown one pixel at a time), documented in-file. Kept separate so a different packer can be swapped in without touching badge drawing.
 - `scripts/sprite-packer.test.mjs` — checks the packer places every item inside a square sheet without overlaps.
 - `scripts/gen-stations-sprite.test.mjs` — checks every station code and mini colour combination has a sprite slice, and that the slices stay inside the image without overlapping.
+- `scripts/screenshots.mjs` — captures the README screenshots in light and dark as JPEG via the `agent-browser` CLI, then re-encodes them with `mozjpeg` (progressive mozjpeg JPEG, quality 78). It writes directly into `screenshots/` (uncommitted numbers are safe to overwrite), is append-only (see "README screenshots" above), overwrites only an uncommitted number, auto-starts the dev server, and hides the timetable panel for the 3D trains capture. `scripts/screenshots-init.js` is the `agent-browser --init-script` that presets the theme/locale before the app loads.
 - `scripts/gtfs-codec.test.mjs` — codec round-trip tests.
 - `scripts/timetable-data.test.mjs` — arrival-board query tests.
 - `scripts/rail-graph.test.mjs` — loop closure, including a loop whose start is shared with a branch.

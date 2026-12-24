@@ -1,10 +1,22 @@
 # RailRouter SG
 
-![Screenshot of RailRouter SG](screenshots/screenshot-12.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/screenshot-15-dark.jpg">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/screenshot-15.jpg">
+  <img alt="RailRouter SG map overview showing MRT and LRT lines across Singapore" src="screenshots/screenshot-15.jpg">
+</picture>
 
-![Screenshot of RailRouter SG](screenshots/screenshot-13.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/screenshot-16-dark.jpg">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/screenshot-16.jpg">
+  <img alt="Zoomed-in view of Chinatown, Outram Park, Maxwell, Telok Ayer and Raffles Place stations with English, Chinese and Tamil labels and exit markers" src="screenshots/screenshot-16.jpg">
+</picture>
 
-![Screenshot of scheduled trains in 3D on RailRouter SG](screenshots/screenshot-14.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/screenshot-17-dark.jpg">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/screenshot-17.jpg">
+  <img alt="3D view of scheduled trains moving along the tracks around Chinatown and Raffles Place" src="screenshots/screenshot-17.jpg">
+</picture>
 
 **RailRouter SG** is a **progressive web app** that lets you explore MRT and LRT rail routes in Singapore.
 
@@ -35,6 +47,7 @@ This is the first version, using Google Maps.
 - `npm start-https` - same, over HTTPS
 - `npm run build` - builds the production assets for deployment
 - `npm test` - runs the unit tests
+- `npm run screenshots` - appends new light and dark README screenshots (requires the `agent-browser` CLI)
 
 The port is pinned to **1987**, the year Singapore's MRT opened, rather than
 Parcel's default.
