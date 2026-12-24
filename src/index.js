@@ -1464,9 +1464,21 @@ const stationHash = (properties) => {
       m.getElement().style.cursor = zoom >= 13 ? 'pointer' : '';
     });
   });
-  // TODO: Remove this crowd suppression for the new stations after 26 Dec 2026 SGT.
-  const crowdHiddenUntil = new Date('2026-12-26T00:00:00+08:00').getTime();
-  const crowdHiddenStations = new Set(['TE30', 'DT36', 'DT37', 'TE31']);
+  // TODO: Remove this start-time check for the new stations after 26 Dec 2026 SGT.
+  // First scheduled train at each new station, from the GTFS timetable.
+  // Crowd density stays hidden until that station starts operating, then it
+  // shows permanently.
+  const crowdStarts = new Map([
+    ['DT37', new Date('2026-12-26T05:32:12+08:00').getTime()], // 5:32am
+    ['TE31', new Date('2026-12-26T05:32:12+08:00').getTime()], // 5:32am
+    ['DT36', new Date('2026-12-26T05:33:48+08:00').getTime()], // 5:33am
+    ['TE30', new Date('2026-12-26T05:37:17+08:00').getTime()], // 5:37am
+  ]);
+
+  // A one-hour grace period after the first scheduled train: opening-day
+  // service can start late or run unsettled, so showing crowd readings in that
+  // window would be misleading.
+  const CROWD_START_BUFFER = 60 * 60 * 1000;
 
   const renderCrowd = () => {
     markers.forEach((m) => {
@@ -1476,7 +1488,7 @@ const stationHash = (properties) => {
     fetch('https://sg-rail-crowd.cheeaun.workers.dev/')
       .then((res) => res.json())
       .then((results) => {
-        const hideNewStations = Date.now() < crowdHiddenUntil;
+        const now = Date.now();
         const zoom = map.getZoom();
         const large = zoom >= 12;
         const larger = zoom >= 15;
@@ -1487,8 +1499,9 @@ const stationHash = (properties) => {
         const byStation = new Map();
         results.data.forEach((r) => {
           const { station, crowdLevel } = r;
-          if (hideNewStations && crowdHiddenStations.has(station)) return;
           if (crowdLevel !== 'h' && crowdLevel !== 'm') return;
+          const start = crowdStarts.get(station);
+          if (start !== undefined && now < start + CROWD_START_BUFFER) return;
           const f = data.features.find(
             (f) => f.properties.station_codes && f.properties.station_codes.split('-').includes(station),
           );
