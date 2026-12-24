@@ -1,11 +1,94 @@
 @import '../node_modules/maplibre-gl/dist/maplibre-gl.css';
 
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#333, #e5e9ee);
+  --text-muted: light-dark(#666, #98a4b1);
+  --text-strong: light-dark(#000, #f4f7fa);
+  --accent: light-dark(teal, #6fd6cc);
+  --accent-bg: light-dark(teal, #5cc9c0);
+  --accent-fg: light-dark(#fff, #061013);
+  --link: light-dark(teal, #7cd6ce);
+  --link-shadow: light-dark(#fff, #0b1116);
+  --link-underline: light-dark(powderblue, rgba(111, 214, 204, 0.45));
+  --map-bg: light-dark(#faf8f5, #11161c);
+  --sheet-bg: light-dark(#fff, #141b22);
+  --sheet-shadow: light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.35));
+  --backdrop: light-dark(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.65));
+  --sheet-modal-shadow: light-dark(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.7));
+  --close-bg: light-dark(gainsboro, #26313b);
+  --close-fg: light-dark(gray, #c4ced8);
+  --card-bg: light-dark(aliceblue, #1b2733);
+  --pill-ring: light-dark(#fff, #141b22);
+  --fog-rgb: 255, 255, 255;
+  --panel-bg: light-dark(rgba(255, 255, 255, 0.75), rgba(18, 25, 32, 0.78));
+  --panel-border: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.12));
+  --panel-ink: light-dark(#00454d, #d6eef0);
+  --control-bg: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.1));
+  --control-ink: light-dark(#00454d, #d6eef0);
+  --control-ink-strong: light-dark(#000, #f1f5f9);
+  --control-border: light-dark(rgba(0, 69, 77, 0.25), rgba(157, 219, 214, 0.28));
+  --control-divider: light-dark(rgba(0, 69, 77, 0.16), rgba(157, 219, 214, 0.16));
+  --slider-thumb-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%2300454d'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%2300454d'/%3E%3C/svg%3E");
+  --slider-tick: light-dark(rgba(0, 69, 77, 0.55), rgba(157, 219, 214, 0.5));
+  --slider-secondary-tick: light-dark(rgba(0, 128, 128, 0.8), rgba(111, 214, 204, 0.8));
+  --slider-label-shadow: light-dark(rgba(255, 255, 255, 0.9), rgba(10, 15, 20, 0.9));
+  --focus-ring: light-dark(rgba(0, 128, 128, 0.5), rgba(111, 214, 204, 0.6));
+  --legend-bg: light-dark(rgba(255, 255, 255, 0.5), rgba(20, 27, 34, 0.65));
+  --legend-border: light-dark(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.12));
+  --search-bg-solid: light-dark(rgba(225, 225, 225, 0.95), rgba(18, 24, 30, 0.94));
+  --search-bg: light-dark(rgba(225, 225, 225, 0.5), rgba(18, 24, 30, 0.55));
+  --search-field-bg: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.08));
+  --search-field-focus-bg: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.16));
+  --search-cancel: light-dark(slategray, #9fb0be);
+  --search-result-first: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08));
+  --search-result-hover: light-dark(#fff, rgba(255, 255, 255, 0.14));
+  --search-result-border: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.12));
+  --switch-bg: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+  --switch-border: light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.1));
+  --switch-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.08));
+  --switch-ink: light-dark(#333, #cfdbe4);
+  --map-control-bg: light-dark(#fff, #1c2732);
+  --map-control-border: light-dark(#ddd, rgba(255, 255, 255, 0.12));
+  --map-control-shadow: light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.45));
+  --map-control-hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.08));
+  --map-control-icon-filter: none;
+  --map-attrib-bg: light-dark(#fff, rgba(20, 27, 34, 0.75));
+  --map-attrib-bg-soft: light-dark(hsla(0, 0%, 100%, 0.5), rgba(20, 27, 34, 0.65));
+  --map-attrib-fg: light-dark(#000, #e5e9ee);
+  --map-attrib-link: light-dark(rgba(0, 0, 0, 0.75), rgba(229, 233, 238, 0.8));
+  --map-attrib-button-filter: none;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --fog-rgb: 17, 22, 28;
+  --slider-thumb-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%239fe3dd'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%239fe3dd'/%3E%3C/svg%3E");
+  --map-control-icon-filter: invert(1);
+  --map-attrib-button-filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'],
+  :root:not([data-theme]) {
+    --fog-rgb: 17, 22, 28;
+    --slider-thumb-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%239fe3dd'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%239fe3dd'/%3E%3C/svg%3E");
+    --map-control-icon-filter: invert(1);
+    --map-attrib-button-filter: invert(1);
+  }
+}
+
 html {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
+  background-color: var(--sheet-bg);
 }
 
 body {
@@ -20,7 +103,8 @@ body {
     sans-serif,
     Apple Color Emoji,
     Segoe UI Emoji;
-  color: #333;
+  color: var(--text);
+  background-color: var(--sheet-bg);
   font-size: 15px;
   overflow: hidden;
 }
@@ -30,20 +114,20 @@ body {
 }
 
 a {
-  color: teal;
+  color: var(--link);
   text-decoration: none;
-  text-shadow: 0 0 5px #fff;
+  text-shadow: 0 0 5px var(--link-shadow);
   background-image: linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0),
-    rgba(255, 255, 255, 0) 50%,
-    powderblue 90%,
-    rgba(255, 255, 255, 0)
+    transparent,
+    transparent 50%,
+    var(--link-underline) 90%,
+    transparent
   );
 }
 
 abbr {
-  color: teal;
+  color: var(--accent);
   font-weight: bold;
   text-decoration: none;
 }
@@ -57,6 +141,7 @@ abbr {
   top: 0;
   bottom: 0;
   width: 100%;
+  background-color: var(--map-bg);
 }
 
 .maplibregl-ctrl-emoji {
@@ -195,11 +280,11 @@ abbr {
   opacity: 0;
   background: linear-gradient(
     to bottom,
-    #fff 0%,
-    rgba(255, 255, 255, 0.98) 3%,
-    rgba(255, 255, 255, 0.85) 7%,
-    rgba(255, 255, 255, 0.45) 12%,
-    rgba(255, 255, 255, 0) 18%
+    rgb(var(--fog-rgb)) 0%,
+    rgba(var(--fog-rgb), 0.98) 3%,
+    rgba(var(--fog-rgb), 0.85) 7%,
+    rgba(var(--fog-rgb), 0.45) 12%,
+    rgba(var(--fog-rgb), 0) 18%
   );
   transition: opacity 0.3s ease-out;
 }
@@ -213,10 +298,47 @@ abbr {
 .maplibregl-ctrl-group {
   border-radius: 123123px;
   overflow: hidden;
+  background-color: var(--map-control-bg);
+}
+.maplibregl-ctrl-group:not(:empty) {
+  box-shadow: 0 0 0 2px var(--map-control-shadow);
 }
 .maplibregl-ctrl-group button {
   width: 44px;
   height: 44px;
+}
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--map-control-border);
+}
+.maplibregl-ctrl button:not(:disabled):hover,
+.maplibregl-ctrl button:not(:disabled):active {
+  background-color: var(--map-control-hover);
+}
+.maplibregl-ctrl button .maplibregl-ctrl-icon {
+  filter: var(--map-control-icon-filter);
+}
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-active .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-background .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-active-error .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-background-error .maplibregl-ctrl-icon {
+  filter: none;
+}
+.maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background-color: var(--map-attrib-bg-soft);
+  color: var(--map-attrib-fg);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background-color: var(--map-attrib-bg);
+  color: var(--map-attrib-fg);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: var(--map-control-hover);
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--map-attrib-link);
+}
+.maplibregl-ctrl-attrib-button {
+  filter: var(--map-attrib-button-filter);
 }
 
 #logo {
@@ -240,7 +362,7 @@ abbr {
   top: 100%;
   max-height: 100%;
   overflow: auto;
-  background-color: #fff;
+  background-color: var(--sheet-bg);
   padding: 16px;
   transition: transform 0.3s ease-out;
   pointer-events: none;
@@ -248,7 +370,7 @@ abbr {
   -webkit-user-select: none;
 }
 .sheet.open {
-  box-shadow: 0 -5px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 -5px var(--sheet-shadow);
   transform: translateY(-100%);
   pointer-events: auto;
   user-select: auto;
@@ -259,7 +381,7 @@ abbr {
   cursor: pointer;
 }
 .sheet.modal.open {
-  box-shadow: 0 0 50vh rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 50vh var(--sheet-modal-shadow);
 }
 .sheet.open ~ #map .maplibregl-control-container .maplibregl-ctrl:has(button:not(.maplibregl-ctrl-compass)),
 .sheet.open ~ #map .maplibregl-control-container button:not(.maplibregl-ctrl-compass) {
@@ -280,7 +402,7 @@ abbr {
   right: 0;
   top: 0;
   bottom: 0;
-  background-color: rgba(0, 0, 0, 0.4);
+  background-color: var(--backdrop);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.3s;
@@ -313,27 +435,94 @@ abbr {
   display: none;
 }
 .sheet h1 {
-  color: teal;
+  color: var(--accent);
   padding: 0;
   margin: 0;
   letter-spacing: -0.02em;
 }
 .sheet h2 {
-  color: teal;
+  color: var(--accent);
   padding: 0;
   margin: 0;
 }
 .sheet h3 {
-  color: teal;
+  color: var(--accent);
   padding: 0;
   margin: 0;
   font-size: 1em;
 }
 
+.theme-setting {
+  margin: 16px 0;
+}
+.theme-setting-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.theme-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--switch-border);
+  background-color: var(--switch-bg);
+}
+.theme-switcher button {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 6px;
+  background: transparent;
+  color: var(--switch-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: 0;
+}
+.theme-switcher button svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.theme-switcher button svg .fill {
+  fill: currentColor;
+  stroke: none;
+}
+.theme-switcher button:hover {
+  background-color: var(--switch-hover);
+}
+.theme-switcher button[aria-pressed='true'] {
+  background-color: var(--accent-bg);
+  color: var(--accent-fg);
+}
+.theme-switcher button:active {
+  filter: brightness(0.92);
+}
+.theme-switcher button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .sheet .btn {
   cursor: pointer;
-  background-color: teal;
-  color: #fff;
+  background-color: var(--accent-bg);
+  color: var(--accent-fg);
   border: 0;
   border-radius: 12px;
   padding: 16px;
@@ -361,7 +550,7 @@ abbr {
   border-radius: 123123px;
   border: 0;
   padding: 0;
-  background-color: gainsboro;
+  background-color: var(--close-bg);
   transform: translateY(150%) rotate(-90deg);
   cursor: pointer;
   transition-property: transform, opacity;
@@ -374,7 +563,7 @@ abbr {
   display: block;
   width: 2px;
   height: 20px;
-  background-color: gray;
+  background-color: var(--close-fg);
   position: absolute;
   left: calc(50% - 1px);
   top: calc((44px - 20px) / 2);
@@ -385,7 +574,7 @@ abbr {
   display: block;
   width: 2px;
   height: 20px;
-  background-color: gray;
+  background-color: var(--close-fg);
   position: absolute;
   left: calc(50% - 1px);
   top: calc((44px - 20px) / 2);
@@ -421,16 +610,16 @@ abbr {
 #station header {
   position: relative;
   text-align: center;
-  background-image: linear-gradient(to bottom, transparent, transparent 50%, #fff 50%);
+  background-image: linear-gradient(to bottom, transparent, transparent 50%, var(--sheet-bg) 50%);
   overflow: hidden;
-  box-shadow: 0 8px 8px #fff;
+  box-shadow: 0 8px 8px var(--sheet-bg);
 }
 #station header:after {
   content: '';
   position: absolute;
   width: 100%;
   height: 60%;
-  background: #fff;
+  background: var(--sheet-bg);
   top: 20%;
   left: 0;
   border-radius: 50%;
@@ -439,7 +628,7 @@ abbr {
 }
 #station .scrollable {
   padding: 0 16px 16px;
-  background-color: #fff;
+  background-color: var(--sheet-bg);
   flex-grow: 1;
   overflow: auto;
 }
@@ -452,7 +641,7 @@ abbr {
   overflow: hidden;
   word-spacing: -0.2em;
   box-shadow:
-    0 0 0 1px #fff,
+    0 0 0 1px var(--pill-ring),
     0 2px 4px 1px rgba(0, 0, 0, 0.2);
   text-shadow: 0 -1px rgba(0, 0, 0, 0.25);
 }
@@ -505,7 +694,7 @@ abbr {
   margin-top: 2px;
   margin-bottom: 8px;
   font-size: 14px;
-  color: #666;
+  color: var(--text-muted);
 }
 .station-line.mini {
   font-size: 11px;
@@ -563,23 +752,23 @@ abbr {
   margin-top: 12px;
   border-radius: 12px;
   overflow: hidden;
-  background-color: aliceblue;
+  background-color: var(--card-bg);
 }
 
 .arrivals {
   margin-top: 12px;
   border-radius: 12px;
-  background-color: aliceblue;
+  background-color: var(--card-bg);
   padding: 12px 16px;
 }
 .arrivals h3 {
-  color: #000;
+  color: var(--text-strong);
   margin-bottom: 2px;
 }
 /* The timetable caveat sits directly under the heading, before the rows. */
 .arrivals-note {
   margin: 0 0 8px;
-  color: #666;
+  color: var(--text-muted);
   font-style: italic;
 }
 /* Arrivals are a real table: one row per line and direction, with a column per
@@ -649,7 +838,7 @@ abbr {
 .arrival-heading {
   display: block;
   font-size: 0.78em;
-  color: #666;
+  color: var(--text-muted);
 }
 .arrival-qualifier {
   display: block;
@@ -666,7 +855,7 @@ abbr {
 }
 .arrival-time small {
   font-size: 0.75em;
-  color: #666;
+  color: var(--text-muted);
 }
 .visually-hidden {
   position: absolute;
@@ -681,7 +870,7 @@ abbr {
 .arrivals-empty,
 .arrivals-loading {
   margin: 0;
-  color: #666;
+  color: var(--text-muted);
 }
 
 .station-info img {
@@ -712,12 +901,12 @@ abbr {
 .external-links:not(:empty) {
   margin-top: 12px;
   border-radius: 12px;
-  background-color: aliceblue;
+  background-color: var(--card-bg);
   padding: 12px 16px;
 }
 /* A plain black heading: teal would read as just another link. */
 .external-links h3 {
-  color: #000;
+  color: var(--text-strong);
 }
 .external-links ul {
   list-style: disc;
@@ -751,7 +940,7 @@ abbr {
   top: 0;
   width: 100%;
   height: 100%;
-  background-color: rgba(225, 225, 225, 0.95);
+  background-color: var(--search-bg-solid);
   flex-direction: column;
   user-select: none;
   -webkit-user-select: none;
@@ -761,14 +950,14 @@ abbr {
 }
 @supports (backdrop-filter: blur(10px)) {
   #search {
-    background-color: rgba(225, 225, 225, 0.5);
+    background-color: var(--search-bg);
     backdrop-filter: blur(20px) saturate(3);
     -webkit-backdrop-filter: blur(20px) saturate(3);
   }
 }
 @supports (-webkit-backdrop-filter: blur(10px)) {
   #search {
-    background-color: rgba(225, 225, 225, 0.5);
+    background-color: var(--search-bg);
     -webkit-backdrop-filter: blur(20px) saturate(3);
   }
 }
@@ -785,13 +974,14 @@ abbr {
   margin: 16px 0 16px 16px;
   padding: 8px;
   border: 0;
-  background-color: rgba(0, 0, 0, 0.1);
+  background-color: var(--search-field-bg);
+  color: var(--text);
   transition: background-color 0.3s;
   appearance: none;
   -webkit-appearance: none;
 }
 #search-field:focus {
-  background-color: rgba(255, 255, 255, 0.5);
+  background-color: var(--search-field-focus-bg);
   /* blue outline */
   outline: 3px solid #007bffcc;
 }
@@ -802,7 +992,7 @@ abbr {
   appearance: none;
   -webkit-appearance: none;
   font-size: 16px;
-  color: slategray;
+  color: var(--search-cancel);
   outline: 0;
   cursor: pointer;
 }
@@ -831,13 +1021,13 @@ abbr {
 }
 
 #search-results li a:first-child {
-  background-color: rgba(255, 255, 255, 0.5);
+  background-color: var(--search-result-first);
 }
 #search-results li a * {
   pointer-events: none;
 }
 #search-results li a:hover {
-  background-color: #fff;
+  background-color: var(--search-result-hover);
 }
 #search-results li a:after {
   content: '';
@@ -846,7 +1036,7 @@ abbr {
   position: absolute;
   left: 16px;
   bottom: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+  border-bottom: 1px solid var(--search-result-border);
 }
 #search-results .pill {
   float: right;
@@ -960,10 +1150,10 @@ body.trains-busy .maplibregl-marker.crowd-marker {
   gap: 8px;
   padding: .6em .6em 1em;
   border-radius: 12px;
-  background-color: rgba(255, 255, 255, 0.75);
+  background-color: var(--panel-bg);
   backdrop-filter: blur(20px) saturate(3);
   -webkit-backdrop-filter: blur(20px) saturate(3);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid var(--panel-border);
   /* Capped so the counts row wraps onto a second line instead of stretching
      across the whole viewport on a wide screen. */
   max-width: 500px;
@@ -994,10 +1184,10 @@ body.following .maplibregl-canvas {
   max-width: 100%;
   padding: 10px;
   border-radius: 12px;
-  background-color: rgba(255, 255, 255, 0.75);
+  background-color: var(--panel-bg);
   backdrop-filter: blur(20px) saturate(3);
   -webkit-backdrop-filter: blur(20px) saturate(3);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid var(--panel-border);
 }
 #follow-panel[hidden] {
   display: none;
@@ -1037,7 +1227,7 @@ body.following .maplibregl-canvas {
   font-size: 14px;
   font-weight: bold;
   font-variant-numeric: tabular-nums;
-  color: #00454d;
+  color: var(--panel-ink);
   white-space: nowrap;
   min-width: 10ch;
 }
@@ -1057,10 +1247,10 @@ body.following .maplibregl-canvas {
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(0, 69, 77, 0.25);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
-  background-color: rgba(255, 255, 255, 0.9);
-  color: #00454d;
+  background-color: var(--control-bg);
+  color: var(--control-ink);
   cursor: pointer;
 }
 :is(#follow-close, #trains-time-close) svg {
@@ -1078,17 +1268,17 @@ body.following .maplibregl-canvas {
   display: flex;
   flex-direction: column;
   width: 100%;
-  border: 1px solid rgba(0, 69, 77, 0.25);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   overflow: hidden;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: var(--control-bg);
 }
 #follow-speeds button {
   width: 100%;
   min-height: 24px;
   border: 0;
   background: transparent;
-  color: #00454d;
+  color: var(--control-ink);
   font: inherit;
   font-size: 11px;
   font-weight: bold;
@@ -1097,11 +1287,11 @@ body.following .maplibregl-canvas {
   cursor: pointer;
 }
 #follow-speeds button + button {
-  border-top: 1px solid rgba(0, 69, 77, 0.16);
+  border-top: 1px solid var(--control-divider);
 }
 #follow-speeds button.is-active {
-  background-color: teal;
-  color: #fff;
+  background-color: var(--accent-bg);
+  color: var(--accent-fg);
 }
 #follow-speeds button:active {
   filter: brightness(0.9);
@@ -1132,10 +1322,10 @@ body.following .maplibregl-canvas {
   /* max-width: 8em; */
   font: inherit;
   font-size: small;
-  color: #00454d;
+  color: var(--control-ink);
   border: 0;
   border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: var(--control-bg);
   padding: 4px;
   cursor: pointer;
   field-sizing: content;
@@ -1224,7 +1414,7 @@ body.following .maplibregl-canvas {
   border-radius: 0;
   box-shadow: none;
   background-color: transparent;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%2300454d'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%2300454d'/%3E%3C/svg%3E");
+  background-image: var(--slider-thumb-image);
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
@@ -1235,19 +1425,19 @@ body.following .maplibregl-canvas {
   border-radius: 0;
   box-shadow: none;
   background-color: transparent;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%2300454d'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%2300454d'/%3E%3C/svg%3E");
+  background-image: var(--slider-thumb-image);
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
 /* Focus the whole bar where :has is supported; browsers without it still get
    an outline on the range itself. */
 #trains-time-slider:focus-visible {
-  outline: 2px solid rgba(0, 128, 128, 0.5);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 0;
 }
 #trains-time-slider-wrap:has(#trains-time-slider:focus-visible) {
-  outline: 2px solid rgba(0, 128, 128, 0.5);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 #trains-time-slider-wrap:has(#trains-time-slider:focus-visible) #trains-time-slider {
@@ -1263,7 +1453,7 @@ body.following .maplibregl-canvas {
   pointer-events: none;
   font-size: 9px;
   line-height: 1;
-  color: #00454d;
+  color: var(--control-ink);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1279,7 +1469,7 @@ body.following .maplibregl-canvas {
   bottom: 0;
   left: 0;
   width: 1px;
-  background-image: radial-gradient(circle, rgba(0, 69, 77, 0.55) 0.5px, transparent 0.6px);
+  background-image: radial-gradient(circle, var(--slider-tick) 0.5px, transparent 0.6px);
   background-size: 1px 3px;
   background-repeat: repeat-y;
 }
@@ -1297,7 +1487,7 @@ body.following .maplibregl-canvas {
   transform: translateX(-50%);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 3px rgba(255, 255, 255, 0.9);
+  text-shadow: 0 0 3px var(--slider-label-shadow);
 }
 /* Edge labels hug the ends instead of overhanging the panel. */
 .trains-slider-mark.is-start .trains-slider-label {
@@ -1314,7 +1504,7 @@ body.following .maplibregl-canvas {
 .trains-slider-mark.is-secondary .trains-slider-tick {
   background-image: repeating-linear-gradient(
     to bottom,
-    rgba(0, 128, 128, 0.8) 0 3px,
+    var(--slider-secondary-tick) 0 3px,
     transparent 3px 6px
   );
   background-size: 100% 100%;
@@ -1323,7 +1513,7 @@ body.following .maplibregl-canvas {
 .trains-slider-mark.is-secondary .trains-slider-label {
   top: 3px;
   bottom: auto;
-  color: teal;
+  color: var(--accent);
   font-weight: 600;
 }
 /* The rail window's labels start at the tick line and end at it, so neither
@@ -1343,18 +1533,18 @@ body.following .maplibregl-canvas {
   font: inherit;
   font-weight: bold;
   font-variant-numeric: tabular-nums;
-  color: #00454d;
+  color: var(--control-ink);
   border: 0;
   border-radius: 8px;
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: var(--control-bg);
   padding: 4px;
 }
 #trains-time-speed {
   flex-shrink: 0;
-  border: 1px solid rgba(0, 69, 77, 0.25);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.9);
-  color: #00454d;
+  background-color: var(--control-bg);
+  color: var(--control-ink);
   font: inherit;
   font-size: 11px;
   font-weight: bold;
@@ -1371,10 +1561,10 @@ body.following .maplibregl-canvas {
   --live-red: #d93025;
   appearance: none;
   -webkit-appearance: none;
-  border: 1px solid rgba(0, 69, 77, 0.25);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
-  background-color: #fff;
-  color: #000;
+  background-color: var(--control-bg);
+  color: var(--control-ink-strong);
   font: inherit;
   font-size: 12px;
   font-weight: bold;
@@ -1432,17 +1622,17 @@ body.following .maplibregl-canvas {
   width: 28px;
   height: 28px;
   padding: 0;
-  /* Idle: white chip with a teal outline and glyph. */
-  border: 1.5px solid teal;
+  /* Idle: chip with an accent outline and glyph. */
+  border: 1.5px solid var(--accent);
   border-radius: 50%;
-  background-color: #fff;
-  color: teal;
+  background-color: var(--control-bg);
+  color: var(--accent);
   cursor: pointer;
 }
-/* Playing: filled teal chip with a white glyph. */
+/* Playing: filled accent chip with a contrasting glyph. */
 :is(#trains-time-play, #follow-play).is-playing {
-  background-color: teal;
-  color: #fff;
+  background-color: var(--accent-bg);
+  color: var(--accent-fg);
 }
 :is(#trains-time-play, #follow-play):active {
   filter: brightness(0.85);
@@ -1479,7 +1669,7 @@ body.following .maplibregl-canvas {
   align-self: stretch;
   gap: 4px;
   font-size: 11px;
-  color: #00454d;
+  color: var(--panel-ink);
   max-width: 100%;
 }
 #trains-time-summary {
@@ -1505,7 +1695,7 @@ body.following .maplibregl-canvas {
   font-size: 10px;
   font-style: italic;
   line-height: 1.3;
-  color: #666;
+  color: var(--text-muted);
   text-align: right;
   min-width: 0;
 }
@@ -1584,13 +1774,13 @@ body.following .maplibregl-canvas {
 }
 
 #legend {
-  background-color: rgba(255, 255, 255, 0.5);
+  background-color: var(--legend-bg);
   padding: 0.6em;
   border-radius: 12px;
   max-width: 100%;
   backdrop-filter: blur(20px) saturate(3);
   -webkit-backdrop-filter: blur(20px) saturate(3);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid var(--legend-border);
 }
 
 #legend summary {
@@ -1612,7 +1802,7 @@ body.following .maplibregl-canvas {
   position: relative;
   display: inline-block;
   vertical-align: middle;
-  background-color: #fff;
+  background-color: var(--sheet-bg);
   border-radius: 50%;
 }
 
@@ -1620,7 +1810,7 @@ body.following .maplibregl-canvas {
   font-size: 11px;
   text-transform: uppercase;
   margin: 3px;
-  color: #666;
+  color: var(--text-muted);
 }
 #crowded-timing b {
   display: inline-block;
@@ -1636,16 +1826,16 @@ body.following .maplibregl-canvas {
   .sheet.open,
   .sheet.open.min {
     transform: translateX(100%);
-    box-shadow: 5px 0 rgba(0, 0, 0, 0.1) !important;
+    box-shadow: 5px 0 var(--sheet-shadow) !important;
   }
   .sheet.modal.open {
-    box-shadow: 0 0 50vh rgba(0, 0, 0, 0.5) !important;
+    box-shadow: 0 0 50vh var(--sheet-modal-shadow) !important;
   }
   #station {
     height: auto;
   }
   #station header {
-    background: #fff none;
+    background: var(--sheet-bg) none;
     padding-top: 16px;
   }
   .sheet-close {

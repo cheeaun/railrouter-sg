@@ -1,6 +1,23 @@
 <!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#faf8f5" />
+<script>
+  (() => {
+    let preference = 'auto';
+    try {
+      preference = localStorage.getItem('railrouter-sg:theme') || 'auto';
+    } catch {}
+    if (!['light', 'dark', 'auto'].includes(preference)) preference = 'auto';
+    const dark =
+      preference === 'auto'
+        ? matchMedia('(prefers-color-scheme: dark)').matches
+        : preference === 'dark';
+    document.documentElement.dataset.theme = preference;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? '#11161c' : '#faf8f5';
+  })();
+</script>
 <title>
   RailRouter SG &ndash; Explore MRT and LRT rail routes in Singapore &ndash; Singapore train map
 </title>
@@ -68,6 +85,33 @@
     <a href="https://busrouter.sg/" target="_blank" class="ib">🚍 BusRouter SG</a>
     <a href="https://taxirouter.sg/" target="_blank" class="ib">🚖 TaxiRouter SG</a>
   </p>
+  <div class="theme-setting">
+    <span class="theme-setting-label" id="theme-setting-label">Appearance</span>
+    <div class="theme-switcher" role="group" aria-labelledby="theme-setting-label">
+      <button type="button" data-theme-choice="light" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path
+            d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"
+          />
+        </svg>
+        <span>Light</span>
+      </button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+        </svg>
+        <span>Dark</span>
+      </button>
+      <button type="button" data-theme-choice="auto" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" />
+          <path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z" />
+        </svg>
+        <span>Auto</span>
+      </button>
+    </div>
+  </div>
   <button type="button" class="btn" id="btn-close-home">Let's explore!</button>
 </div>
 <div id="bottom-left">

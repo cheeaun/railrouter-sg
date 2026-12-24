@@ -2,7 +2,8 @@ import * as maplibregl from 'maplibre-gl';
 import { createLiveTrains } from './live-trains';
 import { stationArrivals } from './station-arrivals';
 import { fogAmount } from './fog.mjs';
-import style from './basemap-style.json';
+import lightStyle from './basemap-style.json';
+import darkStyle from './basemap-dark-style.json';
 import tamilFont from './fonts/NotoSansTamil-Regular.woff2' with {type: 'url'};
 import trainIcon2d from 'bundle-text:./icons/train-car-2d.svg';
 import trainIcon3d from 'bundle-text:./icons/train-car-3d.svg';
@@ -32,6 +33,79 @@ if (!localStorage['railrouter-sg:about']) {
 $('logo').onclick = () => {
   $home.classList.toggle('open');
 };
+
+const THEME_STORAGE_KEY = 'railrouter-sg:theme';
+const THEME_CHOICES = ['light', 'dark', 'auto'];
+const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+const $themeChoices = [...document.querySelectorAll('[data-theme-choice]')];
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+
+const readStoredTheme = () => {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    return THEME_CHOICES.includes(stored) ? stored : 'auto';
+  } catch {
+    return 'auto';
+  }
+};
+
+let themePreference = readStoredTheme();
+const resolveTheme = (preference = themePreference) =>
+  preference === 'auto' ? (darkMedia.matches ? 'dark' : 'light') : preference;
+let resolvedTheme = resolveTheme();
+const themeListeners = new Set();
+
+const onThemeChange = (listener) => {
+  themeListeners.add(listener);
+  return () => themeListeners.delete(listener);
+};
+const notifyThemeChange = () => {
+  for (const listener of themeListeners) listener(resolvedTheme);
+};
+const applyDocumentTheme = () => {
+  document.documentElement.dataset.theme = themePreference;
+  if (themeColorMeta) {
+    themeColorMeta.content = resolvedTheme === 'dark' ? '#11161c' : '#faf8f5';
+  }
+};
+const syncThemeSwitcher = () => {
+  for (const button of $themeChoices) {
+    const selected = button.dataset.themeChoice === themePreference;
+    button.setAttribute('aria-pressed', String(selected));
+  }
+};
+const setThemePreference = (preference) => {
+  if (!THEME_CHOICES.includes(preference)) return;
+  themePreference = preference;
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, preference);
+  } catch {}
+  syncThemeSwitcher();
+  const next = resolveTheme();
+  const resolvedChanged = next !== resolvedTheme;
+  resolvedTheme = next;
+  applyDocumentTheme();
+  if (resolvedChanged) notifyThemeChange();
+};
+for (const button of $themeChoices) {
+  button.addEventListener('click', () => setThemePreference(button.dataset.themeChoice));
+}
+applyDocumentTheme();
+syncThemeSwitcher();
+
+const onSystemThemeChange = () => {
+  if (themePreference !== 'auto') return;
+  const next = resolveTheme();
+  if (next === resolvedTheme) return;
+  resolvedTheme = next;
+  applyDocumentTheme();
+  notifyThemeChange();
+};
+if (typeof darkMedia.addEventListener === 'function') {
+  darkMedia.addEventListener('change', onSystemThemeChange);
+} else if (typeof darkMedia.addListener === 'function') {
+  darkMedia.addListener(onSystemThemeChange);
+}
 
 import Fuse from 'fuse.js';
 import geojsonUrl from './sg-rail.geo.json' with {type: 'url'};
@@ -133,17 +207,24 @@ function localizeStyle(style, language) {
 // Rasterize Tamil a grapheme cluster at a time with the browser's own text
 // engine instead of pre-shaping labels with HarfBuzz into custom PGF glyphs.
 const tamilFace = { url: tamilFont, 'unicode-range': ['U+0B80-0BFF'] };
+const localizedBasemapStyle = (basemapStyle) => ({
+  ...localizeStyle(basemapStyle, browserLanguage()),
+  'font-faces': {
+    'Noto Sans Regular': [tamilFace],
+    'Noto Sans Bold': [tamilFace],
+    'Noto Sans Italic': [tamilFace],
+  },
+});
+const basemapStyles = {
+  light: localizedBasemapStyle(lightStyle),
+  dark: localizedBasemapStyle(darkStyle),
+};
+const mapStyleFor = (theme) => JSON.parse(JSON.stringify(basemapStyles[theme]));
 
+let currentMapTheme = resolvedTheme;
 const map = (window.$map = new maplibregl.Map({
   container: 'map',
-  style: {
-    ...localizeStyle(style, browserLanguage()),
-    'font-faces': {
-      'Noto Sans Regular': [tamilFace],
-      'Noto Sans Bold': [tamilFace],
-      'Noto Sans Italic': [tamilFace],
-    },
-  },
+  style: mapStyleFor(currentMapTheme),
   center,
   bounds,
   maxZoom: 20,
@@ -213,6 +294,43 @@ const colorExpression = (property) => [
 ];
 const lineColorsExpression = colorExpression('line_color');
 const stationColorsExpression = colorExpression('station_colors');
+
+const mapLayerThemes = {
+  light: {
+    lineHalo: '#fff',
+    exitText: '#000',
+    exitHalo: '#ffe600',
+    stationText: '#000',
+    stationTextMuted: 'rgba(0, 0, 0, .5)',
+    stationHaloMuted: 'rgba(255, 255, 255, .5)',
+    stationHalo: '#fff',
+    walkCase: 'rgba(255, 255, 255, .75)',
+    walkLine: 'skyblue',
+    walkLabel: 'dodgerblue',
+    walkHalo: 'rgba(255, 255, 255, .75)',
+    buildingFill: 'hsla(6, 63%, 60%, 0.3)',
+    buildingOutline: '#d96659',
+    buildingExtrusion: '#d96659',
+    buildingExtrusionOpacity: 0.3,
+  },
+  dark: {
+    lineHalo: '#0e1319',
+    exitText: '#000',
+    exitHalo: '#ffe600',
+    stationText: '#f1f5f9',
+    stationTextMuted: 'rgba(241, 245, 249, .68)',
+    stationHaloMuted: 'rgba(14, 19, 25, .75)',
+    stationHalo: '#0e1319',
+    walkCase: 'rgba(14, 19, 25, .8)',
+    walkLine: '#7dd3fc',
+    walkLabel: '#8bd3ff',
+    walkHalo: 'rgba(14, 19, 25, .8)',
+    buildingFill: 'hsla(6, 70%, 62%, 0.32)',
+    buildingOutline: '#e17a6c',
+    buildingExtrusion: '#d96659',
+    buildingExtrusionOpacity: 0.45,
+  },
+};
 
 // Only the MRT/LRT networks have the per-line station-code pills and their
 // colours. The other networks (Changi Skytrain, Sentosa Express) use plain
@@ -536,55 +654,72 @@ const stationHash = (properties) => {
 (async () => {
   await mapLoaded;
 
-  // MapLibre 6: loadImage() is promise-only and addImage() takes the image
-  // directly. Load the app's images before adding layers that reference them,
-  // otherwise MapLibre logs "Image ... could not be loaded" warnings at setup.
+  // MapLibre clears images, sources and layers whenever the style is replaced,
+  // so the app's map assets and custom layers are cached once and re-applied
+  // on every style load (initial load and each theme switch).
+  let mapAssetsPromise;
+  const loadMapAssets = () => {
+    if (mapAssetsPromise) return mapAssetsPromise;
+    mapAssetsPromise = (async () => {
+      const assets = {};
+      await Promise.all([
+        (async () => {
+          try {
+            const { data: img } = await map.loadImage(require('./exit.png'));
+            assets.exit = img;
+          } catch (e) {
+            console.warn('Could not load exit image', e);
+          }
+        })(),
+        (async () => {
+          try {
+            const { data: img } = await map.loadImage(require('./stations.png'));
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return;
+            canvas.width = img.width;
+            canvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+            assets.stations = stationsSprite.map(([code, ...args]) => [
+              code,
+              ctx.getImageData(...args),
+            ]);
+          } catch (e) {
+            console.warn('Could not load station sprite', e);
+          }
+        })(),
+        (async () => {
+          try {
+            const { data: img } = await map.loadImage(require('./walk.png'));
+            assets.walk = img;
+          } catch (e) {
+            console.warn('Could not load walk image', e);
+          }
+        })(),
+      ]);
+      return assets;
+    })();
+    return mapAssetsPromise;
+  };
+
+  const [assets, data, otherData] = await Promise.all([
+    loadMapAssets(),
+    geojsonFetch,
+    otherGeojsonFetch,
+  ]);
+
   const addMapImage = (id, image) => {
     if (map.hasImage(id)) return;
     map.addImage(id, image); // HTMLImageElement or ImageData both work
   };
-  await Promise.all([
-    (async () => {
-      try {
-        const { data: img } = await map.loadImage(require('./exit.png'));
-        addMapImage('exit', img);
-      } catch (e) {
-        console.warn('Could not load exit image', e);
-      }
-    })(),
-    (async () => {
-      try {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        const { data: img } = await map.loadImage(require('./stations.png'));
-        canvas.width = img.width;
-        canvas.height = img.height;
-        ctx.drawImage(img, 0, 0);
-        stationsSprite.forEach((s) => {
-          const [code, ...args] = s;
-          addMapImage(code, ctx.getImageData(...args));
-        });
-      } catch (e) {
-        console.warn('Could not load station sprite', e);
-      }
-    })(),
-    (async () => {
-      try {
-        const { data: img } = await map.loadImage(require('./walk.png'));
-        addMapImage('walk', img);
-      } catch (e) {
-        console.warn('Could not load walk image', e);
-      }
-    })(),
-  ]);
+  const addMapImages = () => {
+    if (assets.exit) addMapImage('exit', assets.exit);
+    if (assets.walk) addMapImage('walk', assets.walk);
+    for (const [code, image] of assets.stations ?? []) {
+      addMapImage(code, image);
+    }
+  };
 
-  const layers = map.getStyle().layers;
-  // console.log(layers);
-
-  const labelLayerId = layers.find((l) => l.type === 'symbol' && l.layout['text-field']).id;
-
-  const data = await geojsonFetch;
-  const otherData = await otherGeojsonFetch;
   const searchableFeatures = [...data.features, ...otherData.features];
   const exitsFeatures = data.features.filter((f) => {
     return f.properties.stop_type === 'entrance';
@@ -598,303 +733,67 @@ const stationHash = (properties) => {
     exitsData[station_codes].push(f);
   });
 
-  map.addSource('rail', {
-    type: 'geojson',
-    data,
-    buffer: 0,
-  });
+  const addMapSource = (id, source) => {
+    if (!map.getSource(id)) map.addSource(id, source);
+  };
+  const addMapLayer = (layer, beforeId) => {
+    if (!map.getLayer(layer.id)) map.addLayer(layer, beforeId);
+  };
 
-  // LINES
-  map.addLayer(
-    {
-      id: 'lines-case',
+  const installMapLayers = (theme) => {
+    const palette = mapLayerThemes[theme];
+    addMapImages();
+
+    const layers = map.getStyle().layers;
+    const labelLayerId = layers.find((l) => l.type === 'symbol' && l.layout?.['text-field'])?.id;
+
+    addMapSource('rail', {
+      type: 'geojson',
+      data,
+      buffer: 0,
+    });
+
+    // LINES
+    addMapLayer(
+      {
+        id: 'lines-case',
+        source: 'rail',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'line',
+        minzoom: 11,
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 22, 30],
+          'line-color': lineColorsExpression,
+          'line-opacity': 0.25,
+          'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 0, 22, 14],
+        },
+      },
+      'building-3d',
+    );
+    addMapLayer(
+      {
+        id: 'lines',
+        source: 'rail',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'line',
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1, 22, 2],
+          'line-color': lineColorsExpression,
+        },
+      },
+      labelLayerId,
+    );
+    addMapLayer({
+      id: 'lines-label',
       source: 'rail',
-      filter: ['==', ['geometry-type'], 'LineString'],
-      type: 'line',
-      minzoom: 11,
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
-      paint: {
-        'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 22, 30],
-        'line-color': lineColorsExpression,
-        'line-opacity': 0.25,
-        'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 0, 22, 14],
-      },
-    },
-    'building-3d',
-  );
-  map.addLayer(
-    {
-      id: 'lines',
-      source: 'rail',
-      filter: ['==', ['geometry-type'], 'LineString'],
-      type: 'line',
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
-      paint: {
-        'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1, 22, 2],
-        'line-color': lineColorsExpression,
-      },
-    },
-    labelLayerId,
-  );
-  map.addLayer({
-    id: 'lines-label',
-    source: 'rail',
-    filter: ['==', ['geometry-type'], 'LineString'],
-    type: 'symbol',
-    minzoom: 13,
-    layout: {
-      'symbol-placement': 'line',
-      'text-field': ['get', 'name'],
-      'text-font': ['Noto Sans Regular'],
-      'text-letter-spacing': 0.1,
-      'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 22, 16],
-      'text-pitch-alignment': 'viewport',
-      'text-rotation-alignment': 'map',
-      'text-max-angle': 30,
-      'text-padding': 1,
-    },
-    paint: {
-      'text-color': lineColorsExpression,
-      'text-halo-blur': 1,
-      'text-halo-color': '#fff',
-      'text-halo-width': 2,
-    },
-  });
-
-  // EXITS
-  map.addLayer({
-    id: 'exits',
-    source: 'rail',
-    filter: ['==', ['get', 'stop_type'], 'entrance'],
-    type: 'symbol',
-    minzoom: 14,
-    layout: {
-      'icon-image': 'exit',
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.25, 17, 0.6],
-      'icon-allow-overlap': true,
-    },
-  });
-  map.addLayer({
-    id: 'exits-label',
-    source: 'rail',
-    filter: ['==', ['get', 'stop_type'], 'entrance'],
-    type: 'symbol',
-    minzoom: 14,
-    layout: {
-      'text-field': ['get', 'name'],
-      'text-font': ['Noto Sans Regular'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 14, 5, 17, 13],
-      'text-ignore-placement': true,
-      'text-allow-overlap': true,
-    },
-    paint: {
-      'text-color': '#000',
-      'text-halo-color': '#ffe600',
-      'text-halo-width': 3,
-      'text-halo-blur': 1,
-      'text-translate-anchor': 'viewport',
-      'text-translate': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        14,
-        ['literal', [0, 1]],
-        16,
-        ['literal', [0, 2]],
-      ],
-    },
-  });
-
-  // STATIONS
-  map.addLayer({
-    id: 'stations-point',
-    source: 'rail',
-    filter: ['==', ['get', 'stop_type'], 'station'],
-    type: 'symbol',
-    minzoom: 10,
-    maxzoom: 14,
-    layout: {
-      'icon-image': ['get', 'station_colors'],
-      'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 10, 0.2, 14, 1],
-      'icon-allow-overlap': true,
-    },
-  });
-  map.addLayer({
-    id: 'stations-point-label',
-    source: 'rail',
-    filter: ['all', ['==', ['get', 'stop_type'], 'station'], ['in', '-', ['get', 'station_codes']]],
-    type: 'symbol',
-    minzoom: 10,
-    maxzoom: 13,
-    layout: {
-      'symbol-avoid-edges': true,
-      'text-field': ['get', 'name'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 13, 12],
-      'text-font': ['Noto Sans Bold'],
-      'text-variable-anchor': ['left', 'right'],
-      'text-radial-offset': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        10,
-        ['*', 0.25, ['get', 'network_count']],
-        13,
-        ['*', 0.5, ['get', 'network_count']],
-      ],
-      'text-max-width': 20,
-      'text-optional': true,
-    },
-    paint: {
-      'text-color': 'rgba(0,0,0,.5)',
-      'text-halo-color': 'rgba(255,255,255,.5)',
-      'text-halo-width': 1,
-      'text-halo-blur': 1,
-    },
-  });
-  map.addLayer({
-    id: 'stations-label-non-en',
-    source: 'rail',
-    filter: ['==', ['get', 'stop_type'], 'station'],
-    type: 'symbol',
-    minzoom: 13,
-    layout: {
-      'text-field': [
-        'format',
-        ['get', 'name_zh-Hans'],
-        {},
-        '\n',
-        {},
-        ['get', 'name_ta'],
-        {},
-      ],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
-      'text-font': ['Noto Sans Bold'],
-      'text-anchor': 'top',
-      'text-offset': [0, 0.8],
-      'text-max-width': 20,
-      'text-optional': true,
-    },
-    paint: {
-      'text-halo-color': '#fff',
-      'text-halo-width': 2,
-      'text-halo-blur': 1,
-    },
-  });
-  map.addLayer({
-    id: 'stations-label',
-    source: 'rail',
-    filter: ['==', ['get', 'stop_type'], 'station'],
-    type: 'symbol',
-    minzoom: 13,
-    layout: {
-      'text-field': ['get', 'name'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
-      'text-font': ['Noto Sans Bold'],
-      'text-anchor': 'bottom',
-      'text-offset': [0, -0.8],
-      'text-max-width': 20,
-      // 'text-allow-overlap': true,
-      'icon-image': ['get', 'station_codes'],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.3, 15, 0.5],
-      'icon-ignore-placement': true,
-      'icon-allow-overlap': true,
-    },
-    paint: {
-      'text-halo-color': '#fff',
-      'text-halo-width': 2,
-      'text-halo-blur': 1,
-    },
-  });
-
-  // STATION BUILDINGS
-  map.addLayer(
-    {
-      id: 'buildings-underground',
-      source: 'rail',
-      filter: ['all', ['==', ['get', 'type'], 'subway'], ['==', ['get', 'underground'], true]],
-      type: 'fill',
-      minzoom: 14,
-      paint: {
-        'fill-antialias': false,
-        'fill-color': 'hsla(6, 63%, 60%, 0.3)',
-        'fill-outline-color': '#d96659',
-      },
-    },
-    'building-3d',
-  );
-  map.addLayer(
-    {
-      id: 'buildings-aboveground',
-      source: 'rail',
-      filter: ['all', ['==', ['get', 'type'], 'subway'], ['==', ['get', 'underground'], false]],
-      type: 'fill-extrusion',
-      minzoom: 14,
-      paint: {
-        'fill-extrusion-color': '#d96659',
-        'fill-extrusion-height': 20,
-        'fill-extrusion-opacity': 0.3,
-      },
-    },
-    'building-3d',
-  );
-
-  // OTHER RAIL (Changi Skytrain, Sentosa Express)
-  // A separate source keeps the MRT sprite icons and stop_type filters intact.
-  map.addSource('rail-other', {
-    type: 'geojson',
-    data: otherData,
-    buffer: 0,
-  });
-
-  map.addLayer(
-    {
-      id: 'other-lines-case',
-      source: 'rail-other',
-      filter: ['==', ['geometry-type'], 'LineString'],
-      type: 'line',
-      // Match the zoom where the MRT/LRT Chinese/Tamil station labels appear.
-      minzoom: 13,
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
-      paint: {
-        'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 22, 30],
-        'line-color': lineColorsExpression,
-        'line-opacity': 0.25,
-        'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 0, 22, 14],
-      },
-    },
-    'lines-case',
-  );
-  map.addLayer(
-    {
-      id: 'other-lines',
-      source: 'rail-other',
-      filter: ['==', ['geometry-type'], 'LineString'],
-      type: 'line',
-      minzoom: 13,
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
-      paint: {
-        'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1, 22, 2],
-        'line-color': lineColorsExpression,
-      },
-    },
-    'lines-case',
-  );
-  map.addLayer(
-    {
-      id: 'other-lines-label',
-      source: 'rail-other',
       filter: ['==', ['geometry-type'], 'LineString'],
       type: 'symbol',
       minzoom: 13,
@@ -912,53 +811,134 @@ const stationHash = (properties) => {
       paint: {
         'text-color': lineColorsExpression,
         'text-halo-blur': 1,
-        'text-halo-color': '#fff',
+        'text-halo-color': palette.lineHalo,
         'text-halo-width': 2,
       },
-    },
-    'lines-label',
-  );
+    });
 
-  // The station codes (`A`, `A South`, `S1`…) have no entry in stations.png,
-  // so these are plain circle markers instead of the MRT station sprite. They
-  // sit below the MRT/LRT layers so those keep collision priority. A larger
-  // transparent circle makes the small marker easy to click. Like the line
-  // layers, they only appear once the MRT/LRT non-English labels do.
-  map.addLayer(
-    {
-      id: 'other-stations-hit',
-      source: 'rail-other',
-      filter: ['==', ['get', 'stop_type'], 'station'],
-      type: 'circle',
-      minzoom: 13,
-      paint: {
-        'circle-radius': 12,
-        'circle-color': '#000',
-        'circle-opacity': 0,
+    // EXITS
+    addMapLayer({
+      id: 'exits',
+      source: 'rail',
+      filter: ['==', ['get', 'stop_type'], 'entrance'],
+      type: 'symbol',
+      minzoom: 14,
+      layout: {
+        'icon-image': 'exit',
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.25, 17, 0.6],
+        'icon-allow-overlap': true,
       },
-    },
-    'exits',
-  );
-  map.addLayer(
-    {
-      id: 'other-stations-point',
-      source: 'rail-other',
-      filter: ['==', ['get', 'stop_type'], 'station'],
-      type: 'circle',
-      minzoom: 13,
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 1.25, 14, 2.75, 18, 5.5],
-        'circle-color': stationColorsExpression,
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 0.75, 16, 1.5],
+    });
+    addMapLayer({
+      id: 'exits-label',
+      source: 'rail',
+      filter: ['==', ['get', 'stop_type'], 'entrance'],
+      type: 'symbol',
+      minzoom: 14,
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14, 5, 17, 13],
+        'text-ignore-placement': true,
+        'text-allow-overlap': true,
       },
-    },
-    'exits',
-  );
-  map.addLayer(
-    {
-      id: 'other-stations-label',
-      source: 'rail-other',
+      paint: {
+        'text-color': palette.exitText,
+        'text-halo-color': palette.exitHalo,
+        'text-halo-width': 3,
+        'text-halo-blur': 1,
+        'text-translate-anchor': 'viewport',
+        'text-translate': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          14,
+          ['literal', [0, 1]],
+          16,
+          ['literal', [0, 2]],
+        ],
+      },
+    });
+
+    // STATIONS
+    addMapLayer({
+      id: 'stations-point',
+      source: 'rail',
+      filter: ['==', ['get', 'stop_type'], 'station'],
+      type: 'symbol',
+      minzoom: 10,
+      maxzoom: 14,
+      layout: {
+        'icon-image': ['get', 'station_colors'],
+        'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 10, 0.2, 14, 1],
+        'icon-allow-overlap': true,
+      },
+    });
+    addMapLayer({
+      id: 'stations-point-label',
+      source: 'rail',
+      filter: ['all', ['==', ['get', 'stop_type'], 'station'], ['in', '-', ['get', 'station_codes']]],
+      type: 'symbol',
+      minzoom: 10,
+      maxzoom: 13,
+      layout: {
+        'symbol-avoid-edges': true,
+        'text-field': ['get', 'name'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 13, 12],
+        'text-font': ['Noto Sans Bold'],
+        'text-variable-anchor': ['left', 'right'],
+        'text-radial-offset': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          10,
+          ['*', 0.25, ['get', 'network_count']],
+          13,
+          ['*', 0.5, ['get', 'network_count']],
+        ],
+        'text-max-width': 20,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': palette.stationTextMuted,
+        'text-halo-color': palette.stationHaloMuted,
+        'text-halo-width': 1,
+        'text-halo-blur': 1,
+      },
+    });
+    addMapLayer({
+      id: 'stations-label-non-en',
+      source: 'rail',
+      filter: ['==', ['get', 'stop_type'], 'station'],
+      type: 'symbol',
+      minzoom: 13,
+      layout: {
+        'text-field': [
+          'format',
+          ['get', 'name_zh-Hans'],
+          {},
+          '\n',
+          {},
+          ['get', 'name_ta'],
+          {},
+        ],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
+        'text-font': ['Noto Sans Bold'],
+        'text-anchor': 'top',
+        'text-offset': [0, 0.8],
+        'text-max-width': 20,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': palette.stationText,
+        'text-halo-color': palette.stationHalo,
+        'text-halo-width': 2,
+        'text-halo-blur': 1,
+      },
+    });
+    addMapLayer({
+      id: 'stations-label',
+      source: 'rail',
       filter: ['==', ['get', 'stop_type'], 'station'],
       type: 'symbol',
       minzoom: 13,
@@ -967,76 +947,338 @@ const stationHash = (properties) => {
         'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
         'text-font': ['Noto Sans Bold'],
         'text-anchor': 'bottom',
-        'text-offset': [0, -0.45],
+        'text-offset': [0, -0.8],
         'text-max-width': 20,
-        'text-optional': true,
+        // 'text-allow-overlap': true,
+        'icon-image': ['get', 'station_codes'],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.3, 15, 0.5],
+        'icon-ignore-placement': true,
+        'icon-allow-overlap': true,
       },
       paint: {
-        'text-color': '#000',
-        'text-halo-color': '#fff',
+        'text-color': palette.stationText,
+        'text-halo-color': palette.stationHalo,
         'text-halo-width': 2,
         'text-halo-blur': 1,
       },
-    },
-    'exits',
-  );
-  map.addLayer(
-    {
-      id: 'other-stations-label-non-en',
-      source: 'rail-other',
-      filter: ['==', ['get', 'stop_type'], 'station'],
-      type: 'symbol',
-      minzoom: 13,
-      layout: {
-        'text-field': ['get', 'name_zh-Hans'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
-        'text-font': ['Noto Sans Bold'],
-        'text-anchor': 'top',
-        'text-offset': [0, 0.45],
-        'text-max-width': 20,
-        'text-optional': true,
-      },
-      paint: {
-        'text-color': '#000',
-        'text-halo-color': '#fff',
-        'text-halo-width': 2,
-        'text-halo-blur': 1,
-      },
-    },
-    'exits',
-  );
+    });
 
-  // Monorail station footprints (`type: monorail`, not `subway`).
-  map.addLayer(
-    {
-      id: 'other-buildings-underground',
-      source: 'rail-other',
-      filter: ['all', ['==', ['get', 'type'], 'monorail'], ['==', ['get', 'underground'], true]],
-      type: 'fill',
-      minzoom: 13,
-      paint: {
-        'fill-antialias': false,
-        'fill-color': 'hsla(6, 63%, 60%, 0.3)',
-        'fill-outline-color': '#d96659',
+    // STATION BUILDINGS
+    addMapLayer(
+      {
+        id: 'buildings-underground',
+        source: 'rail',
+        filter: ['all', ['==', ['get', 'type'], 'subway'], ['==', ['get', 'underground'], true]],
+        type: 'fill',
+        minzoom: 14,
+        paint: {
+          'fill-antialias': false,
+          'fill-color': palette.buildingFill,
+          'fill-outline-color': palette.buildingOutline,
+        },
       },
-    },
-    'buildings-underground',
-  );
-  map.addLayer(
-    {
-      id: 'other-buildings-aboveground',
-      source: 'rail-other',
-      filter: ['all', ['==', ['get', 'type'], 'monorail'], ['==', ['get', 'underground'], false]],
-      type: 'fill-extrusion',
-      minzoom: 13,
-      paint: {
-        'fill-extrusion-color': '#d96659',
-        'fill-extrusion-height': 20,
-        'fill-extrusion-opacity': 0.3,
+      'building-3d',
+    );
+    addMapLayer(
+      {
+        id: 'buildings-aboveground',
+        source: 'rail',
+        filter: ['all', ['==', ['get', 'type'], 'subway'], ['==', ['get', 'underground'], false]],
+        type: 'fill-extrusion',
+        minzoom: 14,
+        paint: {
+          'fill-extrusion-color': palette.buildingExtrusion,
+          'fill-extrusion-height': 20,
+          'fill-extrusion-opacity': palette.buildingExtrusionOpacity,
+        },
       },
-    },
-    'buildings-underground',
-  );
+      'building-3d',
+    );
+
+    // OTHER RAIL (Changi Skytrain, Sentosa Express)
+    // A separate source keeps the MRT sprite icons and stop_type filters intact.
+    addMapSource('rail-other', {
+      type: 'geojson',
+      data: otherData,
+      buffer: 0,
+    });
+
+    addMapLayer(
+      {
+        id: 'other-lines-case',
+        source: 'rail-other',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'line',
+        // Match the zoom where the MRT/LRT Chinese/Tamil station labels appear.
+        minzoom: 13,
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 22, 30],
+          'line-color': lineColorsExpression,
+          'line-opacity': 0.25,
+          'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 0, 22, 14],
+        },
+      },
+      'lines-case',
+    );
+    addMapLayer(
+      {
+        id: 'other-lines',
+        source: 'rail-other',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'line',
+        minzoom: 13,
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1, 22, 2],
+          'line-color': lineColorsExpression,
+        },
+      },
+      'lines-case',
+    );
+    addMapLayer(
+      {
+        id: 'other-lines-label',
+        source: 'rail-other',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'symbol',
+        minzoom: 13,
+        layout: {
+          'symbol-placement': 'line',
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto Sans Regular'],
+          'text-letter-spacing': 0.1,
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 22, 16],
+          'text-pitch-alignment': 'viewport',
+          'text-rotation-alignment': 'map',
+          'text-max-angle': 30,
+          'text-padding': 1,
+        },
+        paint: {
+          'text-color': lineColorsExpression,
+          'text-halo-blur': 1,
+          'text-halo-color': palette.lineHalo,
+          'text-halo-width': 2,
+        },
+      },
+      'lines-label',
+    );
+
+    // The station codes (`A`, `A South`, `S1`…) have no entry in stations.png,
+    // so these are plain circle markers instead of the MRT station sprite. They
+    // sit below the MRT/LRT layers so those keep collision priority. A larger
+    // transparent circle makes the small marker easy to click. Like the line
+    // layers, they only appear once the MRT/LRT non-English labels do.
+    addMapLayer(
+      {
+        id: 'other-stations-hit',
+        source: 'rail-other',
+        filter: ['==', ['get', 'stop_type'], 'station'],
+        type: 'circle',
+        minzoom: 13,
+        paint: {
+          'circle-radius': 12,
+          'circle-color': '#000',
+          'circle-opacity': 0,
+        },
+      },
+      'exits',
+    );
+    addMapLayer(
+      {
+        id: 'other-stations-point',
+        source: 'rail-other',
+        filter: ['==', ['get', 'stop_type'], 'station'],
+        type: 'circle',
+        minzoom: 13,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 1.25, 14, 2.75, 18, 5.5],
+          'circle-color': stationColorsExpression,
+          'circle-stroke-color': '#fff',
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 0.75, 16, 1.5],
+        },
+      },
+      'exits',
+    );
+    addMapLayer(
+      {
+        id: 'other-stations-label',
+        source: 'rail-other',
+        filter: ['==', ['get', 'stop_type'], 'station'],
+        type: 'symbol',
+        minzoom: 13,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
+          'text-font': ['Noto Sans Bold'],
+          'text-anchor': 'bottom',
+          'text-offset': [0, -0.45],
+          'text-max-width': 20,
+          'text-optional': true,
+        },
+        paint: {
+          'text-color': palette.stationText,
+          'text-halo-color': palette.stationHalo,
+          'text-halo-width': 2,
+          'text-halo-blur': 1,
+        },
+      },
+      'exits',
+    );
+    addMapLayer(
+      {
+        id: 'other-stations-label-non-en',
+        source: 'rail-other',
+        filter: ['==', ['get', 'stop_type'], 'station'],
+        type: 'symbol',
+        minzoom: 13,
+        layout: {
+          'text-field': ['get', 'name_zh-Hans'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 16],
+          'text-font': ['Noto Sans Bold'],
+          'text-anchor': 'top',
+          'text-offset': [0, 0.45],
+          'text-max-width': 20,
+          'text-optional': true,
+        },
+        paint: {
+          'text-color': palette.stationText,
+          'text-halo-color': palette.stationHalo,
+          'text-halo-width': 2,
+          'text-halo-blur': 1,
+        },
+      },
+      'exits',
+    );
+
+    // Monorail station footprints (`type: monorail`, not `subway`).
+    addMapLayer(
+      {
+        id: 'other-buildings-underground',
+        source: 'rail-other',
+        filter: ['all', ['==', ['get', 'type'], 'monorail'], ['==', ['get', 'underground'], true]],
+        type: 'fill',
+        minzoom: 13,
+        paint: {
+          'fill-antialias': false,
+          'fill-color': palette.buildingFill,
+          'fill-outline-color': palette.buildingOutline,
+        },
+      },
+      'buildings-underground',
+    );
+    addMapLayer(
+      {
+        id: 'other-buildings-aboveground',
+        source: 'rail-other',
+        filter: ['all', ['==', ['get', 'type'], 'monorail'], ['==', ['get', 'underground'], false]],
+        type: 'fill-extrusion',
+        minzoom: 13,
+        paint: {
+          'fill-extrusion-color': palette.buildingExtrusion,
+          'fill-extrusion-height': 20,
+          'fill-extrusion-opacity': palette.buildingExtrusionOpacity,
+        },
+      },
+      'buildings-underground',
+    );
+
+    addMapSource('walks', {
+      type: 'geojson',
+      data: walksGeojsonUrl,
+      buffer: 0,
+    });
+    addMapLayer(
+      {
+        id: 'walks-case',
+        source: 'walks',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'line',
+        minzoom: 14,
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-width': ['interpolate', ['linear'], ['zoom'], 15, 3, 22, 15],
+          'line-color': palette.walkCase,
+        },
+      },
+      'building-3d',
+    );
+    addMapLayer(
+      {
+        id: 'walks',
+        source: 'walks',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        type: 'line',
+        minzoom: 14,
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1, 22, 5],
+          'line-color': palette.walkLine,
+          'line-dasharray': [0.5, 2],
+        },
+      },
+      'building-3d',
+    );
+    addMapLayer(
+      {
+        id: 'walks-label',
+        source: 'walks',
+        filter: ['==', ['geometry-type'], 'Point'],
+        type: 'symbol',
+        minzoom: 15.5,
+        layout: {
+          'text-field': ['concat', ['get', 'duration_min'], ' mins'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 15, 12, 22, 16],
+          'text-anchor': 'top',
+          'text-offset': [0, 0.8],
+          'icon-image': 'walk',
+          'icon-size': 0.5,
+        },
+        paint: {
+          'text-color': palette.walkLabel,
+          'text-halo-color': palette.walkHalo,
+          'text-halo-width': 2,
+          'icon-halo-color': palette.walkHalo,
+          'icon-halo-width': 2,
+        },
+      },
+      'exits-label',
+    );
+  };
+
+  installMapLayers(currentMapTheme);
+
+  let mapStyleToken = 0;
+  const switchMapStyle = (theme) => {
+    if (theme === currentMapTheme && map.getLayer('lines')) return;
+    currentMapTheme = theme;
+    const token = ++mapStyleToken;
+    map.once('style.load', () => {
+      if (token !== mapStyleToken) return;
+      installMapLayers(theme);
+    });
+    map.setStyle(mapStyleFor(theme), { diff: false });
+  };
+
+  if (resolvedTheme !== currentMapTheme) {
+    switchMapStyle(resolvedTheme);
+  }
+  onThemeChange((theme) => {
+    switchMapStyle(theme);
+  });
 
   // const handleSource = (e) => {
   //   if (e.sourceId !== 'rail' || e.sourceDataType === 'metadata') return;
@@ -1192,74 +1434,6 @@ const stationHash = (properties) => {
       ],
     });
 
-    map.addSource('walks', {
-      type: 'geojson',
-      data: walksGeojsonUrl,
-      buffer: 0,
-    });
-    map.addLayer(
-      {
-        id: 'walks-case',
-        source: 'walks',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        type: 'line',
-        minzoom: 14,
-        layout: {
-          'line-cap': 'round',
-          'line-join': 'round',
-        },
-        paint: {
-          'line-width': ['interpolate', ['linear'], ['zoom'], 15, 3, 22, 15],
-          'line-color': 'rgba(255, 255, 255, .75)',
-        },
-      },
-      'building-3d',
-    );
-    map.addLayer(
-      {
-        id: 'walks',
-        source: 'walks',
-        filter: ['==', ['geometry-type'], 'LineString'],
-        type: 'line',
-        minzoom: 14,
-        layout: {
-          'line-cap': 'round',
-          'line-join': 'round',
-        },
-        paint: {
-          'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1, 22, 5],
-          'line-color': 'skyblue',
-          'line-dasharray': [0.5, 2],
-        },
-      },
-      'building-3d',
-    );
-    map.addLayer(
-      {
-        id: 'walks-label',
-        source: 'walks',
-        filter: ['==', ['geometry-type'], 'Point'],
-        type: 'symbol',
-        minzoom: 15.5,
-        layout: {
-          'text-field': ['concat', ['get', 'duration_min'], ' mins'],
-          'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 15, 12, 22, 16],
-          'text-anchor': 'top',
-          'text-offset': [0, 0.8],
-          'icon-image': 'walk',
-          'icon-size': 0.5,
-        },
-        paint: {
-          'text-color': 'dodgerblue',
-          'text-halo-color': 'rgba(255,255,255,.75)',
-          'text-halo-width': 2,
-          'icon-halo-color': 'rgba(255,255,255,.75)',
-          'icon-halo-width': 2,
-        },
-      },
-      'exits-label',
-    );
     map.on('mouseenter', 'walks-label', () => {
       mapCanvas.style.cursor = 'pointer';
     });

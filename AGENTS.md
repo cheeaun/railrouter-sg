@@ -12,7 +12,7 @@ npm run build    # production build into dist/
 npm test         # node --test scripts/*.test.mjs
 npm run gtfs     # rebuild src/gtfs-trains.json from LTA's GTFS feed + other schedules
 npm run holidays # rebuild src/public-holidays.json from data.gov.sg
-npm run gen-style # regenerate src/basemap-style.json from OpenFreeMap's Bright style
+npm run gen-style # regenerate src/basemap-style.json + src/basemap-dark-style.json from OpenFreeMap's Bright style
 npm run links    # rebuild src/station-links.json from the external station pages
 npm run stations # rebuild src/stations.png + src/stations.json from the rail geometry
 ```
@@ -28,7 +28,7 @@ before debugging your code.
 
 ## Layout
 
-- `src/index.js` — map setup, layers, stations/exits/search/crowd UI. Imports and wires `createLiveTrains`.
+- `src/index.js` — map setup, layers, stations/exits/search/crowd UI. Imports and wires `createLiveTrains`. Owns the light/dark/auto theme switcher (`localStorage` key `railrouter-sg:theme`, default `auto`); an inline script in `index.html` sets `data-theme` to the preference and updates the `theme-color` meta before CSS paints to avoid a flash. CSS tokens use `light-dark()`, and a `prefers-color-scheme` media query resolves the non-colour dark overrides for `auto`. MapLibre clears sources, layers and images on `setStyle()`, so `installMapLayers(theme)` re-adds the cached app images, sources and layers on every `style.load` after a theme switch; layer click/hover listeners are registered once and survive the reset. The generated `src/basemap-dark-style.json` is the dark basemap, with `mapLayerThemes` in `index.js` matching the app's own label/halo colours.
 - `src/live-trains.js` — the scheduled-trains feature: service-day clock, playback/mode state, active-trip list, the trains panel UI, and wiring for the GPU overlay.
 - `src/gpu-trains.js` — the GPU renderer: 10 m path resampling, baked headings, the stop/profile textures, the active-instance builder, and the separate overlay canvas.
 - `src/gtfs-codec.mjs` — encode/decode for the packed timetable. **Shared by both the build script and the browser app.** Must stay `Buffer`-free (`btoa`/`atob` only) or Parcel's bundle breaks.
