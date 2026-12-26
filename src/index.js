@@ -1,7 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { createLiveTrains } from './live-trains';
 import { stationArrivals } from './station-arrivals';
-import { fogAmount } from './fog.mjs';
+import { RENDER_QUALITY } from './render-quality.mjs';
 import lightStyle from './basemap-style.json';
 import darkStyle from './basemap-dark-style.json';
 import tamilFont from './fonts/NotoSansTamil-Regular.woff2' with {type: 'url'};
@@ -232,6 +232,9 @@ const map = (window.$map = new maplibregl.Map({
   renderWorldCopies: false,
   boxZoom: false,
   bearingSnap: 15,
+  ...(RENDER_QUALITY.mapPixelRatioLimit
+    ? { pixelRatio: Math.min(window.devicePixelRatio || 1, RENDER_QUALITY.mapPixelRatioLimit) }
+    : {}),
   // Browser fallback for Chinese glyphs missing from the OFM font PBFs.
   // Covers Simplified + Traditional Chinese across macOS/iOS, Windows, Linux
   // and Android; Tamil is shaped by MapLibre's `font-faces` below.
@@ -240,22 +243,20 @@ const map = (window.$map = new maplibregl.Map({
 }));
 const mapCanvas = map.getCanvas();
 
-// Fog over the horizon once the camera tilts. A gradient div is cheaper than a
-// full-screen shader, and the train overlay reads the same fogAmount() so it
-// can skip cars the fog has already covered.
-const $fog = document.createElement('div');
-$fog.id = 'fog';
-map.getContainer().appendChild($fog);
-let fogLevel = -1;
-const updateFog = () => {
-  const level = fogAmount(map.getPitch(), map.getZoom());
-  if (Math.abs(level - fogLevel) < 0.002) return;
-  fogLevel = level;
-  $fog.style.opacity = level.toFixed(3);
-};
-map.on('pitch', updateFog);
-map.on('zoom', updateFog);
-updateFog();
+// Native MapLibre sky/fog: a theme-matched horizon haze drawn by MapLibre's own
+// WebGL fog pass (Mercator ground quad, no terrain needed in 6.23). fog-ground-
+// blend < 1 enables it above 60 deg of pitch; atmosphere-blend 0 keeps it cheap
+// on mobile. Train rendering uses a reduced backing scale and live frame rate
+// on lower-powered devices.
+const skyForTheme = (theme) => ({
+  'sky-color': theme === 'dark' ? '#11161c' : '#faf8f5',
+  'horizon-color': theme === 'dark' ? '#11161c' : '#ffffff',
+  'fog-color': theme === 'dark' ? '#11161c' : '#faf8f5',
+  'fog-ground-blend': 0.35,
+  'horizon-fog-blend': 0.8,
+  'sky-horizon-blend': 0.8,
+  'atmosphere-blend': 0,
+});
 
 map.addControl(
   new maplibregl.GeolocateControl({
@@ -1260,6 +1261,7 @@ const stationHash = (properties) => {
   };
 
   installMapLayers(currentMapTheme);
+  map.setSky(skyForTheme(currentMapTheme));
 
   let mapStyleToken = 0;
   const switchMapStyle = (theme) => {
@@ -1269,6 +1271,7 @@ const stationHash = (properties) => {
     map.once('style.load', () => {
       if (token !== mapStyleToken) return;
       installMapLayers(theme);
+      map.setSky(skyForTheme(theme));
     });
     map.setStyle(mapStyleFor(theme), { diff: false });
   };

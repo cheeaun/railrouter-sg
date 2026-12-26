@@ -21,6 +21,7 @@ import {
   serviceWeekday,
   SERVICE_DAY_CUTOFF,
 } from './service-day.mjs';
+import { RENDER_QUALITY } from './render-quality.mjs';
 
 // Following the real clock, a train's per-tick pixel step depends on zoom: a
 // fixed ~12 m/s is well under a pixel per tick zoomed out but many pixels
@@ -1587,6 +1588,9 @@ export function createLiveTrains(map, { onDisable } = {}) {
     if (state.mode === 'now') {
       const zoom = map.getZoom();
       interval = zoom >= NOW_FAST_ZOOM ? NOW_FAST_MS : zoom >= NOW_MID_ZOOM ? NOW_MID_MS : NOW_SLOW_MS;
+      // Low-power phones do not need 60 train-overlay composites per second
+      // while following the live clock. Playback still renders every frame.
+      interval = Math.max(interval, 1000 / RENDER_QUALITY.maxNowFps);
       // The follow moves the camera on every tick, so keep it smoother than the
       // zoom-based live rate, which is 10 fps while zoomed out.
       if (state.follow && interval > NOW_MID_MS) interval = NOW_MID_MS;

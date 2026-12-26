@@ -17,7 +17,7 @@
 // over a short arc-length window so corners rotate gradually.
 
 import { decodeCoords, decodeDeltas, decodeInts, decodeProfile } from './gtfs-codec.mjs';
-import { fogAmount } from './fog.mjs';
+import { RENDER_QUALITY } from './render-quality.mjs';
 
 const EARTH_RADIUS = 6371000;
 const RAD = Math.PI / 180;
@@ -700,15 +700,49 @@ const FLAT_QUAD = (() => {
   return { data: new Float32Array(data), index: new Uint16Array([0, 1, 2, 2, 1, 3]), count: 6 };
 })();
 
+// Ground shadow quad, padded for the cast offset and the soft penumbra. It
+// shares the VAO and instance buffer with the flat icon and the car model, so
+// the shadow pass costs one extra instanced 2-triangle draw and no CPU work.
+const SHADOW_QUAD = (() => {
+  const data = [];
+  const vertex = (x, y) => data.push(x, y, 0, 0, 0, 1, 0, 0, 1);
+  vertex(-32, -24);
+  vertex(32, -24);
+  vertex(-32, 24);
+  vertex(32, 24);
+  return { data: new Float32Array(data), index: new Uint16Array([0, 1, 2, 2, 1, 3]), count: 6 };
+})();
+
+// Mirrors 'fog-ground-blend' in index.js `skyForTheme`.
+const FOG_GROUND_BLEND = 0.35;
+// Ground-fog depth factor squared, before the pitch opacity multiplies it. A
+// car starts melting into the fog colour at FOG_FADE_START and is culled at
+// FOG_CULL_AT. Using the depth factor instead of the final alpha keeps the
+// cutoff at the same place in the fog band when the pitch opacity ramps up.
+const FOG_FADE_START = 0.01;
+const FOG_CULL_AT = 0.06;
+// Mirrors MapLibre's calculateFogBlendOpacity: ground fog fades in from pitch
+// 60 to 70 degrees.
+const fogOpacityAt = (pitch) =>
+  pitch <= 60 ? 0 : Math.min(1, (pitch - 60) / 10);
+
+const FLAT_VERTEX_COUNT = FLAT_QUAD.data.length / 9;
+const SHADOW_VERTEX_COUNT = SHADOW_QUAD.data.length / 9;
 const CAR_MESH = buildCarMesh();
-const CAR_VERTICES = new Float32Array([...FLAT_QUAD.data, ...CAR_MESH.data]);
-// Indices address vertices, so the car's list shifts past the flat quad's four.
+const CAR_VERTICES = new Float32Array([
+  ...FLAT_QUAD.data,
+  ...SHADOW_QUAD.data,
+  ...CAR_MESH.data,
+]);
+// Indices address vertices, so each mesh's list shifts past the earlier ones.
 const CAR_INDICES = new Uint16Array([
   ...FLAT_QUAD.index,
-  ...CAR_MESH.index.map((i) => i + FLAT_QUAD.data.length / 9),
+  ...SHADOW_QUAD.index.map((i) => i + FLAT_VERTEX_COUNT),
+  ...CAR_MESH.index.map((i) => i + FLAT_VERTEX_COUNT + SHADOW_VERTEX_COUNT),
 ]);
-// Byte offset of the car's indices inside CAR_INDICES.
-const CAR_INDEX_OFFSET = FLAT_QUAD.count * 2;
+// Byte offsets of the shadow and car indices inside CAR_INDICES.
+const SHADOW_INDEX_OFFSET = FLAT_QUAD.count * 2;
+const CAR_INDEX_OFFSET = SHADOW_INDEX_OFFSET + SHADOW_QUAD.count * 2;
 
 const vertexShader = (maxStops) => `#version 300 es
 precision highp float;
@@ -744,17 +778,28 @@ uniform float uSolid;
 uniform float uReveal;
 uniform float uZoom;
 uniform float uFog;
+uniform float uShadow;
 uniform sampler2D uAtlas;
 uniform sampler2D uPathMeta;
 uniform sampler2D uProfiles;
 
 out vec3 vLocal;
 out vec3 vNormal;
+out vec2 vShadowShift;
 out vec3 vColor;
 out float vAlpha;
+out float vFogFade;
 const float OUTLINE = ${CAR_OUTLINE.toFixed(1)};
+// Sun from the north-west, so the ground shadow falls to the south-east.
+const vec2 SUN_DIR = vec2(0.50, 0.86);
+const float HEIGHT = ${CAR_HEIGHT.toFixed(1)};
 
 const float SPACING = ${SPACING.toFixed(1)};
+// Matches skyForTheme 'fog-ground-blend' in index.js. MapLibre draws the
+// ground fog on the map canvas, which the train overlay sits above.
+const float FOG_GROUND_BLEND = ${FOG_GROUND_BLEND.toFixed(2)};
+const float FOG_FADE_START = ${FOG_FADE_START.toFixed(2)};
+const float FOG_CULL_AT = ${FOG_CULL_AT.toFixed(2)};
 const int MAX_STOPS = ${maxStops};
 const int PROFILE_W = ${PROFILE_WIDTH};
 
@@ -813,8 +858,10 @@ void main() {
 
   vLocal = vec3(0.0);
   vNormal = aNormal;
+  vShadowShift = vec2(0.0);
   vColor = aTrip2.yzw;
   vAlpha = 0.0;
+  vFogFade = 0.0;
   if (uZoom < aMinZoom) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
@@ -901,16 +948,34 @@ void main() {
     return;
   }
 
-  // The CSS fog is nearly opaque over the horizon once the map is steeply
-  // tilted. A car whose anchor sits in that band cannot be seen, so skip its
-  // car raster work (the stop-profile walk above is still shared).
-  vec2 anchorCss = anchor.xy / anchor.z;
-  if (anchorCss.y < uViewport.y * 0.05 * uFog * uFog) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vLocal = vec3(0.0);
-    vAlpha = 0.0;
-    return;
+  // MapLibre's fog is drawn on the map canvas, below this overlay, so a far
+  // car would sit on top of the haze instead of blending under it like
+  // fogged map content. Reuse MapLibre's fog shader (fog.fragment.glsl): the
+  // homography's w is camera depth relative to the map centre, so fogDepth
+  // gives the same depth value MapLibre uses, and the ground fog factor is
+  // the same ramp MapLibre applies. Melt the car into the fog colour as the
+  // fog factor rises, then cull it once it is buried, to skip its raster
+  // work. The pitch opacity eases the effect in from 60 to 62 degrees so the
+  // fog band never flashes on at the start of its ramp.
+  float fogDepth = 1.0 - 1.0 / max(anchor.z, 1e-6);
+  float fogFactor = clamp(
+    (fogDepth - FOG_GROUND_BLEND) / (1.0 - FOG_GROUND_BLEND),
+    0.0,
+    1.0
+  );
+  float fogFade = 0.0;
+  if (uFog > 0.0) {
+    float pitchRamp = smoothstep(0.0, 0.2, uFog);
+    fogFade = smoothstep(FOG_FADE_START, FOG_CULL_AT, fogFactor * fogFactor) * pitchRamp;
+    if (fogFade >= 0.999) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vLocal = vec3(0.0);
+      vAlpha = 0.0;
+      return;
+    }
   }
+  alpha *= 1.0 - fogFade;
+  vFogFade = fogFade;
 
   // The mesh is authored in icon pixels. uProjection is a homography from
   // local Mercator offsets (relative to uCenter) to CSS pixels, so the XY of
@@ -919,8 +984,22 @@ void main() {
   // screen, and it foreshortens by sin(pitch) — 0 when looking straight down,
   // where the car's roof is all you see. Dividing by the homography's w grades
   // that lift with distance the same way the ground is graded.
-  vec3 local = aPosition + aHullNormal * (uHull * OUTLINE);
   float scale = max(uZoomScale, aCarWidth * uScalePerMetre);
+  vec3 local;
+  if (uShadow > 0.5) {
+    local = vec3(aPosition.xy, 0.0);
+    // The cast shadow lies on the ground, displaced from the footprint by the
+    // car's apparent height along a fixed compass sun direction. Rotating back
+    // by -dir expresses that offset in the car's own icon coordinates, which is
+    // the space the shadow fragment shader's SDFs use.
+    vec2 sunGround = SUN_DIR * (HEIGHT * uSinPitch * 1.15);
+    vShadowShift = vec2(
+      sunGround.x * dir.x + sunGround.y * dir.y,
+      -sunGround.x * dir.y + sunGround.y * dir.x
+    );
+  } else {
+    local = aPosition + aHullNormal * (uHull * OUTLINE);
+  }
   vec2 planar = local.xy * scale * grow;
   vec2 rotated = vec2(planar.x * dir.x - planar.y * dir.y, planar.x * dir.y + planar.y * dir.x);
   vec2 world = pos + rotated * uUnitsPerPixel;
@@ -962,11 +1041,17 @@ precision highp float;
 
 in vec3 vLocal;
 in vec3 vNormal;
+in vec2 vShadowShift;
 in vec3 vColor;
 in float vAlpha;
+in float vFogFade;
+uniform vec3 uFogColor;
 uniform float uHull;
 uniform float uFlat;
 uniform float uSolid;
+uniform float uShadow;
+uniform float uShadowStrength;
+uniform float uShadowDark;
 out vec4 outColor;
 
 float sdRoundBox(vec2 p, vec2 b, float r) {
@@ -991,23 +1076,23 @@ vec4 flatIcon(vec2 p) {
   const float WIN_THICK = 8.0;
   const float WIN_R = 2.0;
 
-  float aa = max(fwidth(p.x), 0.0001);
-
   float dOuter = sdRoundBox(p, vec2(LENGTH, WIDTH) * 0.5, R + STROKE * 0.5);
   float dInner = sdRoundBox(
     p,
     vec2(LENGTH - STROKE * 2.0, WIDTH - STROKE * 2.0) * 0.5,
     max(R - STROKE * 0.5, 0.5)
   );
-  float outer = 1.0 - smoothstep(-aa, aa, dOuter);
-  float inner = 1.0 - smoothstep(-aa, aa, dInner);
-
   vec2 winCenter = vec2(LENGTH * 0.5 - WIN_FROM_NOSE - WIN_LEN * 0.5, 0.0);
   float dWin = sdRoundBox(p - winCenter, vec2(WIN_LEN, WIN_THICK) * 0.5, WIN_R);
-  float win = 1.0 - smoothstep(-aa, aa, dWin);
+  // fwidth of each distance field gives the true screen-pixel gradient even
+  // when the car is rotated diagonally, where fwidth(p.x) under-estimates it.
+  float outer = 1.0 - smoothstep(-max(fwidth(dOuter), 0.0001), max(fwidth(dOuter), 0.0001), dOuter);
+  float inner = 1.0 - smoothstep(-max(fwidth(dInner), 0.0001), max(fwidth(dInner), 0.0001), dInner);
+  float win = 1.0 - smoothstep(-max(fwidth(dWin), 0.0001), max(fwidth(dWin), 0.0001), dWin);
 
   vec3 color = mix(vec3(0.0667), vColor * ROOF_LIFT, inner);
   color = mix(color, vec3(0.0), win * inner);
+  color = mix(color, uFogColor, vFogFade);
   float alpha = outer * vAlpha;
   return vec4(color * alpha, alpha);
 }
@@ -1018,14 +1103,34 @@ void main() {
     return;
   }
 
+  // Ground shadow: a soft cast lobe offset along the sun, plus a tighter
+  // contact shadow under the footprint. Both are SDFs in one small quad, so the
+  // penumbra softens with car size without any texture taps or extra geometry.
+  if (uShadow > 0.5) {
+    float unit = max(fwidth(vLocal.x), fwidth(vLocal.y));
+    float soft = clamp(2.4 / max(unit, 0.14), 2.0, 7.5);
+    float dCast = sdRoundBox(vLocal.xy - vShadowShift, vec2(LENGTH * 0.5, WIDTH * 0.5), 5.0);
+    float dContact = sdRoundBox(
+      vLocal.xy,
+      vec2(LENGTH * 0.5 + 0.6, WIDTH * 0.5 + 0.6),
+      5.0
+    );
+    float castShadow = 1.0 - smoothstep(-soft, soft, dCast);
+    float contact = 1.0 - smoothstep(-soft * 0.45, soft * 0.45, dContact);
+    float shade = max(castShadow * 0.72, contact) * uShadowStrength * vAlpha;
+    vec3 ink = mix(vec3(0.07, 0.09, 0.12), vec3(0.0, 0.01, 0.02), uShadowDark);
+    outColor = vec4(ink * shade, shade);
+    return;
+  }
+
   // Outline pass: the car mesh expanded along its vertex normals, filled black
   // behind the body, so only a black rim outside the silhouette survives.
   if (uHull > 0.5) {
-    outColor = vec4(vec3(0.045) * vAlpha, vAlpha);
+    outColor = vec4(mix(vec3(0.045), uFogColor, vFogFade) * vAlpha, vAlpha);
     return;
   }
   if (uSolid > 0.5) {
-    outColor = vec4(vColor, 1.0);
+    outColor = vec4(mix(vColor, uFogColor, vFogFade), 1.0);
     return;
   }
 
@@ -1039,19 +1144,23 @@ void main() {
   vec3 paint = mix(vColor * mix(1.0, 0.8, end), vColor * ROOF_LIFT, roof);
 
   // The dark bar of the flat icon becomes this windscreen: it covers the nose
-  // face only, leaving the roof a single clean colour.
+  // face only, leaving the roof a single clean colour. Its edges are shader
+  // thresholds rather than mesh edges, so feather them by their screen-space
+  // derivatives to match the anti-aliased silhouette.
   vec2 q = vLocal.xy;
+  float aa = max(max(fwidth(q.x), fwidth(q.y)), max(fwidth(vLocal.z), 0.0001));
   float glass =
-    step(LENGTH * 0.5 - 5.0, q.x) *
-    step(3.0, vLocal.z) *
-    step(vLocal.z, HEIGHT - 1.5);
+    smoothstep(LENGTH * 0.5 - 5.0 - aa, LENGTH * 0.5 - 5.0 + aa, q.x) *
+    smoothstep(3.0 - aa, 3.0 + aa, vLocal.z) *
+    (1.0 - smoothstep(HEIGHT - 1.5 - aa, HEIGHT - 1.5 + aa, vLocal.z));
 
-  float aa = max(fwidth(q.y), fwidth(vLocal.z));
   float dGlint = sdRoundBox(vec2(q.y + 1.2, vLocal.z - 7.4), vec2(2.4, 1.2), 0.7);
-  float glint = (1.0 - smoothstep(-aa, aa, dGlint)) * glass;
+  float aaGlint = max(fwidth(dGlint), 0.0001);
+  float glint = (1.0 - smoothstep(-aaGlint, aaGlint, dGlint)) * glass;
 
   paint = mix(paint, vec3(0.035), glass);
   paint = mix(paint, vec3(0.68), glint * 0.45);
+  paint = mix(paint, uFogColor, vFogFade);
   outColor = vec4(paint * vAlpha, vAlpha);
 }
 `;
@@ -1109,6 +1218,8 @@ function solveHomography(src, dst, out) {
 const CONTEXT_OPTIONS = {
   alpha: true,
   premultipliedAlpha: true,
+  // Keep MSAA off: mobile Safari otherwise adds a large multisampled colour
+  // and depth surface on top of the capped overlay backing store.
   antialias: false,
   depth: true,
   stencil: false,
@@ -1185,6 +1296,12 @@ export function createTrainOverlay(map, prepared) {
   let scalePerMetre = 0;
   let sinPitchNow = 0;
   let fogNow = 0;
+  let shadowStrengthNow = 0;
+  const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+  const isDarkTheme = () => {
+    const theme = document.documentElement.dataset.theme;
+    return theme === 'dark' || ((!theme || theme === 'auto') && darkMedia.matches);
+  };
 
   const compile = (type, source) => {
     const shader = gl.createShader(type);
@@ -1250,6 +1367,10 @@ export function createTrainOverlay(map, prepared) {
       reveal: gl.getUniformLocation(program, 'uReveal'),
       zoom: gl.getUniformLocation(program, 'uZoom'),
       fog: gl.getUniformLocation(program, 'uFog'),
+      shadow: gl.getUniformLocation(program, 'uShadow'),
+      shadowStrength: gl.getUniformLocation(program, 'uShadowStrength'),
+      shadowDark: gl.getUniformLocation(program, 'uShadowDark'),
+      fogColor: gl.getUniformLocation(program, 'uFogColor'),
       atlasWidth: gl.getUniformLocation(program, 'uAtlasWidth'),
       atlas: gl.getUniformLocation(program, 'uAtlas'),
       pathMeta: gl.getUniformLocation(program, 'uPathMeta'),
@@ -1340,10 +1461,13 @@ export function createTrainOverlay(map, prepared) {
   // the homography. Only recomputed when the camera or canvas size changes.
   const updateCamera = () => {
     let resized = false;
-    if (canvas.width !== mapCanvas.width || canvas.height !== mapCanvas.height) {
-      canvas.width = mapCanvas.width;
-      canvas.height = mapCanvas.height;
-      measure();
+    const mapPixelRatio = mapCanvas.width / cssWidth;
+    const renderRatio = Math.min(mapPixelRatio, RENDER_QUALITY.pixelRatioLimit);
+    const renderWidth = Math.max(1, Math.round(cssWidth * renderRatio));
+    const renderHeight = Math.max(1, Math.round(cssHeight * renderRatio));
+    if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
+      canvas.width = renderWidth;
+      canvas.height = renderHeight;
       resized = true;
     }
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1388,7 +1512,14 @@ export function createTrainOverlay(map, prepared) {
     scalePerMetre = 1 / (metresPerPixel * CAR_WIDTH);
     zoomScaleNow = zoomScale;
     sinPitchNow = Math.sin((pitch * Math.PI) / 180);
-    fogNow = fogAmount(pitch, zoom);
+    fogNow = fogOpacityAt(pitch);
+    // Shadows need a tilted view and a car big enough for the penumbra to read;
+    // fading in over pitch and apparent car size avoids a pop on the 3D switch.
+    const apparentCarPx = Math.max(zoomScale, MIN_CAR_WIDTH * scalePerMetre) * CAR_HEIGHT;
+    shadowStrengthNow =
+      Math.min(1, Math.max(0, (pitch - 8) / 22)) *
+      Math.min(1, Math.max(0, (apparentCarPx - 2.5) / 4)) *
+      (isDarkTheme() ? 0.62 : 0.46);
 
     centerX = (center.lng + 180) / 360 - ORIGIN_X;
     centerY = localY(center.lat);
@@ -1408,24 +1539,9 @@ export function createTrainOverlay(map, prepared) {
     solveHomography(src, dst, homography);
   };
 
-  const draw = () => {
-    if (!gl || !program || gl.isContextLost()) return;
-    updateCamera();
-    // A masked depth buffer (depthMask left false by a flat or SOLID frame) makes
-    // the depth clear a no-op, so a tilted frame would then test against stale
-    // depth. Unmask just for the clear; the outline pass re-masks below.
-    gl.depthMask(true);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!count || !data) return;
-
-    grow(count);
+  // Renders the current instance list into whichever framebuffer is bound.
+  const renderTrains = () => {
     gl.useProgram(program);
-    if (dirty) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * INSTANCE_STRIDE));
-      dirty = false;
-    }
-
     gl.uniformMatrix3fv(uniforms.projection, false, homography);
     gl.uniform2f(uniforms.center, centerX, centerY);
     gl.uniform2f(uniforms.viewport, cssWidth, cssHeight);
@@ -1443,6 +1559,12 @@ export function createTrainOverlay(map, prepared) {
     gl.uniform1f(uniforms.reveal, reveal);
     gl.uniform1f(uniforms.zoom, camZoom);
     gl.uniform1f(uniforms.fog, fogNow);
+    gl.uniform1f(uniforms.shadowStrength, shadowStrengthNow);
+    const dark = isDarkTheme();
+    gl.uniform1f(uniforms.shadowDark, dark ? 1 : 0);
+    // Matches 'fog-color' in skyForTheme() in index.js.
+    if (dark) gl.uniform3f(uniforms.fogColor, 17 / 255, 22 / 255, 28 / 255);
+    else gl.uniform3f(uniforms.fogColor, 250 / 255, 248 / 255, 245 / 255);
 
     // The outline shell is drawn against the body's depth: only the rim that
     // the body did not cover survives.
@@ -1454,14 +1576,32 @@ export function createTrainOverlay(map, prepared) {
     // exactly with the model's footprint, so the switch at 5 deg is invisible.
     const tilted = camPitch > 5;
     if (SOLID) {
+      gl.uniform1f(uniforms.shadow, 0);
       gl.uniform1f(uniforms.flat, 0);
       gl.uniform1f(uniforms.hull, 0);
       gl.drawElementsInstanced(gl.TRIANGLES, CAR_MESH.count, gl.UNSIGNED_SHORT, CAR_INDEX_OFFSET, count);
     } else if (!tilted) {
+      gl.uniform1f(uniforms.shadow, 0);
       gl.uniform1f(uniforms.flat, 1);
       gl.uniform1f(uniforms.hull, 0);
       gl.drawElementsInstanced(gl.TRIANGLES, FLAT_QUAD.count, gl.UNSIGNED_SHORT, 0, count);
     } else {
+      // Ground shadows first, unmasked from depth so bodies and later cars
+      // paint cleanly over them. One small instanced quad; skipped while the
+      // apparent car is too small for a shadow to be visible.
+      if (shadowStrengthNow > 0.01) {
+        gl.uniform1f(uniforms.shadow, 1);
+        gl.uniform1f(uniforms.flat, 0);
+        gl.uniform1f(uniforms.hull, 0);
+        gl.drawElementsInstanced(
+          gl.TRIANGLES,
+          SHADOW_QUAD.count,
+          gl.UNSIGNED_SHORT,
+          SHADOW_INDEX_OFFSET,
+          count,
+        );
+      }
+      gl.uniform1f(uniforms.shadow, 0);
       // The black shell first, then the solid: the body paints over all of the
       // shell except its thin rim, and depth settles which of the car's own
       // faces are visible. Below roughly zoom 11.5 that rim is thinner than a
@@ -1493,6 +1633,25 @@ export function createTrainOverlay(map, prepared) {
       gl.disable(gl.DEPTH_TEST);
     }
     gl.bindVertexArray(null);
+  };
+
+  const draw = () => {
+    if (!gl || !program || gl.isContextLost()) return;
+    updateCamera();
+    // A masked depth buffer (depthMask left false by a flat or SOLID frame) makes
+    // the depth clear a no-op, so a tilted frame would then test against stale
+    // depth. Unmask just for the clear; the outline pass re-masks below.
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!count || !data) return;
+
+    grow(count);
+    if (dirty) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * INSTANCE_STRIDE));
+      dirty = false;
+    }
+    renderTrains();
   };
 
   // Draw straight from the event, never deferred to a later frame. MapLibre
@@ -1583,6 +1742,7 @@ export function createTrainOverlay(map, prepared) {
         uploadMs,
         canvas: { width: canvas.width, height: canvas.height, cssWidth, cssHeight },
         camera: { lng: camLng, lat: camLat, zoom: camZoom, bearing: camBearing, pitch: camPitch },
+        shadowStrength: shadowStrengthNow,
         homography: Array.from(homography),
         center: [centerX, centerY],
         atlas: { width: prepared.atlasWidth, height: prepared.atlasRows, vertices: prepared.vertexCount },

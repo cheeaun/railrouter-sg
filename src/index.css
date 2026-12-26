@@ -34,7 +34,6 @@
   --close-fg: light-dark(gray, #c4ced8);
   --card-bg: light-dark(aliceblue, #1b2733);
   --pill-ring: light-dark(#fff, #141b22);
-  --fog-rgb: 255, 255, 255;
   --panel-bg: light-dark(rgba(255, 255, 255, 0.75), rgba(18, 25, 32, 0.78));
   --panel-border: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.12));
   --panel-ink: light-dark(#00454d, #d6eef0);
@@ -80,7 +79,6 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --fog-rgb: 17, 22, 28;
   --slider-thumb-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%239fe3dd'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%239fe3dd'/%3E%3C/svg%3E");
   --map-control-icon-filter: invert(1);
   --map-attrib-button-filter: invert(1);
@@ -89,7 +87,6 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme='auto'],
   :root:not([data-theme]) {
-    --fog-rgb: 17, 22, 28;
     --slider-thumb-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 52' preserveAspectRatio='none'%3E%3Cpath d='M7 0h10l-5 6z' fill='%239fe3dd'/%3E%3Crect x='11' y='5' width='2' height='47' fill='%239fe3dd'/%3E%3C/svg%3E");
     --map-control-icon-filter: invert(1);
     --map-attrib-button-filter: invert(1);
@@ -286,23 +283,7 @@ abbr {
 .maplibregl-canvas.train-hover {
   cursor: pointer;
 }
-#fog {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(
-    to bottom,
-    rgb(var(--fog-rgb)) 0%,
-    rgba(var(--fog-rgb), 0.98) 3%,
-    rgba(var(--fog-rgb), 0.85) 7%,
-    rgba(var(--fog-rgb), 0.45) 12%,
-    rgba(var(--fog-rgb), 0) 18%
-  );
-  transition: opacity 0.3s ease-out;
-}
-/* The fog sits above the map and train canvases but below the controls. */
+/* Map controls stay above the train overlay canvas. */
 .maplibregl-ctrl-top-left,
 .maplibregl-ctrl-top-right,
 .maplibregl-ctrl-bottom-left,

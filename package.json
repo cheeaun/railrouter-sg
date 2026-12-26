@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "fuse.js": "~7.5.0",
-    "maplibre-gl": "~6.19.0",
+    "maplibre-gl": "~6.23.1",
     "workbox-cacheable-response": "~7.4.1",
     "workbox-expiration": "~7.4.1",
     "workbox-google-analytics": "~7.4.1",
